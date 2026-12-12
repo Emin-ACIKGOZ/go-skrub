@@ -417,84 +417,7 @@ func buildTemplateFromTag(tag string, fieldType reflect.Type) (core.Template, er
 
 // buildMapTemplate builds a MapRule template from parsed tags with keys/endkeys.
 func buildMapTemplate(result tagparser.ParseResult, mapType reflect.Type) (core.Template, error) {
-	keyType := mapType.Key()
-	valType := mapType.Elem()
-
-	// Handle structonly/nostructlevel flags
-	// These are noted in the result but we return a simple template that
-	// delegates to the appropriate validation
-
-	// If HasKeys, build separate key and value templates
-	if result.HasKeys {
-		// Build key template from KeyTags
-		var keyTpl core.Template
-		if len(result.KeyTags) > 0 {
-			keyTagStr := reconstructTagString(result.KeyTags, result)
-			var err error
-			keyTpl, err = buildTemplateFromTag(keyTagStr, keyType)
-			if err != nil {
-				return nil, err
-			}
-		}
-
-		// Build value template from tags after endkeys (everything in Tags that
-		// isn't a structural tag)
-		valTags := make([]tagparser.Tag, 0, len(result.Tags))
-		for _, t := range result.Tags {
-			switch t.Name {
-			case "dive", "structonly", "nostructlevel":
-				continue
-			default:
-				valTags = append(valTags, t)
-			}
-		}
-
-		// Also check if this is a nested dive for map values that are slices/structs
-		// by checking Alternatives and remaining tags
-
-		valTpl, err := buildTemplateFromTag(reconstructTagString(valTags, result), valType)
-		if err != nil {
-			return nil, err
-		}
-
-		return &mapRuleTemplate{keyTpl: keyTpl, valTpl: valTpl}, nil
-	}
-
-	// Without keys, just validate values using the tag chain
-	valTpl, err := buildTemplateFromTag(reconstructTagString(result.Tags, result), valType)
-	if err != nil {
-		return nil, err
-	}
-	return &mapRuleTemplate{valTpl: valTpl}, nil
-}
-
-// mapRuleTemplate implements core.Template for map validation.
-type mapRuleTemplate struct {
-	keyTpl core.Template
-	valTpl core.Template
-}
-
-func (m *mapRuleTemplate) Bind(target any, name string) core.Rule {
-	return &mapRuleBinding{
-		keyTpl: m.keyTpl,
-		valTpl: m.valTpl,
-		target: target,
-		name:   name,
-	}
-}
-
-// mapRuleBinding bridges between Template and Rule for map validation.
-type mapRuleBinding struct {
-	keyTpl core.Template
-	valTpl core.Template
-	target any
-	name   string
-}
-
-func (m *mapRuleBinding) Validate(ctx *core.Context) error {
-	// Delegate to MapRule, creating it here since Bind is the right time to
-	// resolve the map iteration logic
-	return chains.NewMapRule(m.keyTpl, m.valTpl, m.target, m.name).Validate(ctx)
+	return buildMapTemplateWithSemantics(result, mapType)
 }
 
 // Common tag name constants to satisfy goconst linter.
@@ -609,6 +532,14 @@ func buildSliceTemplate(result tagparser.ParseResult, elemType reflect.Type) (co
 		beforeDive = append(beforeDive, t)
 	}
 
+	// OR groups on the slice itself (no dive) are alternatives for the
+	// slice-level validators, e.g. "min=1|max=3".
+	if diveIdx < 0 && result.HasOrGroups {
+		return buildOrTemplate(result, func(tags []tagparser.Tag) (core.Template, error) {
+			return buildSliceTemplate(tagparser.ParseResult{Tags: tags}, elemType)
+		})
+	}
+
 	// Build slice-level def from pre-dive tags
 	def := NewSliceDef()
 	if len(beforeDive) > 0 {
@@ -622,11 +553,26 @@ func buildSliceTemplate(result tagparser.ParseResult, elemType reflect.Type) (co
 		}
 	}
 
-	// If there are post-dive tags, build element templates
+	// If there are post-dive tags, build element templates.
 	if diveIdx >= 0 {
 		afterDiveTags := result.Tags[diveIdx+1:]
-		if len(afterDiveTags) > 0 {
-			// Re-parse the element tags to handle OR and composition
+		switch {
+		case result.HasOrGroups:
+			// OR alternatives are stored in result.Alternatives, not Tags.
+			// Mixing them with comma-separated element tags would make their
+			// position ambiguous, so fail closed instead of dropping them.
+			if len(afterDiveTags) > 0 {
+				return nil, errors.New("mixing OR alternatives with comma-separated slice element tags after dive is not supported")
+			}
+			tpl, err := buildOrTemplate(result, func(tags []tagparser.Tag) (core.Template, error) {
+				return buildTemplateFromTag(reconstructTagString(tags, result), elemType)
+			})
+			if err != nil {
+				return nil, err
+			}
+			def.Elements(tpl)
+		case len(afterDiveTags) > 0:
+			// Re-parse the element tags to handle composition.
 			elemTagStr := reconstructTagString(afterDiveTags, result)
 			tpl, err := buildTemplateFromTag(elemTagStr, elemType)
 			if err != nil {

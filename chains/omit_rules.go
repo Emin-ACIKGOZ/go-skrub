@@ -39,13 +39,19 @@ func (r *OmitEmptyRule) isEmpty() bool {
 		return true
 	}
 	rv := reflect.ValueOf(r.target)
-	for rv.Kind() == reflect.Ptr {
+	for rv.Kind() == reflect.Ptr || rv.Kind() == reflect.Interface {
 		if rv.IsNil() {
 			return true
 		}
 		rv = rv.Elem()
 	}
-	return rv.IsZero()
+	switch rv.Kind() {
+	case reflect.Map, reflect.Slice, reflect.String, reflect.Array:
+		// omitempty skips non-nil but zero-length collections and strings.
+		return rv.Len() == 0
+	default:
+		return rv.IsZero()
+	}
 }
 
 // OmitNilRule skips validation only if the value is nil.

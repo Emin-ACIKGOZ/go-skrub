@@ -71,9 +71,18 @@ func Parse(tag string) (ParseResult, error) {
 			if inKeys {
 				return ParseResult{}, errors.New("duplicate keys tag")
 			}
+			if result.HasKeys {
+				return ParseResult{}, errors.New("duplicate keys block")
+			}
 			result.HasKeys = true
 			inKeys = true
-			result.Tags = append(result.Tags, Tag{Name: "dive"})
+			// A map reaches its entries through dive. Add one only when an
+			// explicit dive does not already precede the keys block; otherwise
+			// the value template would receive a structural dive tag and reject
+			// the map as a non-slice field.
+			if len(result.Tags) == 0 || result.Tags[len(result.Tags)-1].Name != "dive" {
+				result.Tags = append(result.Tags, Tag{Name: "dive"})
+			}
 			continue
 		}
 		if part == "endkeys" {
