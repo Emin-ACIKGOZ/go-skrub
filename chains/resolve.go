@@ -1,0 +1,93 @@
+// SPDX-License-Identifier: MIT
+
+package chains
+
+import (
+	"reflect"
+
+	"github.com/Emin-ACIKGOZ/go-skrub/pkg/core"
+)
+
+// maxResolveDepth bounds pointer/interface unwrapping and Valuer delegation so
+// pathological target shapes cannot loop forever.
+const maxResolveDepth = 32
+
+// resolveStringTarget resolves a string target across pointer/interface chains,
+// named string types, and core.Valuer implementations. It reports isNil when a
+// nil pointer/interface is encountered.
+func resolveStringTarget(target any) (string, bool, error) {
+	v, isNil, err := resolveValue(target, 0)
+	if err != nil || isNil {
+		return "", isNil, err
+	}
+	if v.Kind() == reflect.String {
+		return v.String(), false, nil
+	}
+	return "", false, core.ErrMisuse
+}
+
+// resolveIntTarget resolves an integer target across pointer/interface chains,
+// named integer types, and core.Valuer implementations. It reports isNil when a
+// nil pointer/interface is encountered. Values outside the int range are
+// rejected rather than silently truncated.
+func resolveIntTarget(target any) (int, bool, error) {
+	v, isNil, err := resolveValue(target, 0)
+	if err != nil || isNil {
+		return 0, isNil, err
+	}
+	switch v.Kind() {
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		n := int(v.Int())
+		if int64(n) != v.Int() {
+			return 0, false, core.ErrMisuse
+		}
+		return n, false, nil
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		u := v.Uint()
+		if u > uint64(^uint(0)>>1) {
+			return 0, false, core.ErrMisuse
+		}
+		// Range checked above; the conversion cannot overflow.
+		return int(u), false, nil
+	default:
+		return 0, false, core.ErrMisuse
+	}
+}
+
+// resolveValue unwraps pointers/interfaces and delegates through core.Valuer
+// until it reaches a concrete value. The returned bool reports a nil pointer or
+// interface encountered on the way.
+func resolveValue(target any, depth int) (reflect.Value, bool, error) {
+	if depth > maxResolveDepth {
+		return reflect.Value{}, false, core.ErrMisuse
+	}
+	v := reflect.ValueOf(target)
+	if !v.IsValid() {
+		return reflect.Value{}, false, core.ErrMisuse
+	}
+	for i := 0; i <= maxResolveDepth; i++ {
+		if isNilableKind(v.Kind()) && v.IsNil() {
+			return reflect.Value{}, true, nil
+		}
+		if v.CanInterface() {
+			if valuer, ok := v.Interface().(core.Valuer); ok {
+				return resolveValue(valuer.Unwrap(), depth+1)
+			}
+		}
+		if v.Kind() == reflect.Ptr || v.Kind() == reflect.Interface {
+			v = v.Elem()
+			continue
+		}
+		return v, false, nil
+	}
+	return reflect.Value{}, false, core.ErrMisuse
+}
+
+func isNilableKind(k reflect.Kind) bool {
+	switch k {
+	case reflect.Ptr, reflect.Interface, reflect.Map, reflect.Slice, reflect.Func, reflect.Chan:
+		return true
+	default:
+		return false
+	}
+}

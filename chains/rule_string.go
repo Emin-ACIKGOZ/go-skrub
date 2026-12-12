@@ -55,28 +55,7 @@ func (r *StringRule) Validate(ctx *core.Context) error {
 }
 
 func (r *StringRule) resolveTarget() (string, bool, error) {
-	switch t := r.target.(type) {
-	case *string:
-		if t == nil {
-			return "", true, nil
-		}
-		return *t, false, nil
-	case core.Valuer:
-		u := t.Unwrap()
-		if s, ok := u.(string); ok {
-			return s, false, nil
-		}
-		return "", false, core.ErrMisuse
-	default:
-		val, isNil, err := resolveValuerIndirect(r.target)
-		if err != nil || isNil {
-			return "", isNil, err
-		}
-		if s, ok := val.(string); ok {
-			return s, false, nil
-		}
-		return "", false, core.ErrMisuse
-	}
+	return resolveStringTarget(r.target)
 }
 
 func (r *StringRule) wrapError(ctx *core.Context, fe *core.FieldError) error {

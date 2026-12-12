@@ -68,29 +68,7 @@ func (c *IntChain) Validate(ctx *core.Context) error {
 
 // resolveTarget extracts the integer value while protecting against nil pointers.
 func (c *IntChain) resolveTarget() (int, bool, error) {
-	switch t := c.target.(type) {
-	case *int:
-		if t == nil {
-			return 0, true, nil
-		}
-		return *t, false, nil
-	case core.Valuer:
-		unwrapped := t.Unwrap()
-		if v, ok := unwrapped.(int); ok {
-			return v, false, nil
-		}
-		return 0, false, core.ErrMisuse
-	default:
-		// Reflection-based fallback: handle *T where T implements core.Valuer
-		val, isNil, err := resolveValuerIndirect(c.target)
-		if err != nil || isNil {
-			return 0, isNil, err
-		}
-		if v, ok := val.(int); ok {
-			return v, false, nil
-		}
-		return 0, false, core.ErrMisuse
-	}
+	return resolveIntTarget(c.target)
 }
 
 // CompileIntConfig applies the given modifiers to a temporary IntChain

@@ -53,28 +53,7 @@ func (r *IntRule) Validate(ctx *core.Context) error {
 }
 
 func (r *IntRule) resolveTarget() (int, bool, error) {
-	switch t := r.target.(type) {
-	case *int:
-		if t == nil {
-			return 0, true, nil
-		}
-		return *t, false, nil
-	case core.Valuer:
-		u := t.Unwrap()
-		if v, ok := u.(int); ok {
-			return v, false, nil
-		}
-		return 0, false, core.ErrMisuse
-	default:
-		val, isNil, err := resolveValuerIndirect(r.target)
-		if err != nil || isNil {
-			return 0, isNil, err
-		}
-		if v, ok := val.(int); ok {
-			return v, false, nil
-		}
-		return 0, false, core.ErrMisuse
-	}
+	return resolveIntTarget(r.target)
 }
 
 func (r *IntRule) wrapError(ctx *core.Context, fe *core.FieldError) error {

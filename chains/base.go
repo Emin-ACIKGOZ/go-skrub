@@ -7,7 +7,6 @@
 package chains
 
 import (
-	"reflect"
 	"sync/atomic"
 
 	"github.com/Emin-ACIKGOZ/go-skrub/pkg/core"
@@ -90,32 +89,4 @@ func (b *BaseChain) Fail(ctx *core.Context, value any, reason string) error {
 		Value:  value,
 		Reason: reason,
 	}
-}
-
-// resolveValuerIndirect uses reflection to unwrap pointer-to-Valuer types.
-// It handles cases like *T where T implements core.Valuer, which the type switch
-// in resolveTarget cannot match directly.
-func resolveValuerIndirect(target any) (any, bool, error) {
-	val := reflect.ValueOf(target)
-	if !val.IsValid() {
-		// Untyped nil: there is no value to validate.
-		return nil, false, core.ErrMisuse
-	}
-	// Unwrap pointers until we find a Valuer or run out of indirections.
-	for val.Kind() == reflect.Ptr || val.Kind() == reflect.Interface {
-		if val.IsNil() {
-			return nil, true, nil
-		}
-		val = val.Elem()
-	}
-	if !val.IsValid() {
-		return nil, false, core.ErrMisuse
-	}
-	// Check if the dereferenced value implements Valuer.
-	if val.CanInterface() {
-		if valuer, ok := val.Interface().(core.Valuer); ok {
-			return valuer.Unwrap(), false, nil
-		}
-	}
-	return nil, false, core.ErrMisuse
 }

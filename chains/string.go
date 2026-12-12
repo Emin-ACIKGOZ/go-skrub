@@ -239,29 +239,7 @@ func (c *StringChain) Validate(ctx *core.Context) error {
 }
 
 func (c *StringChain) resolveTarget() (string, bool, error) {
-	switch t := c.target.(type) {
-	case *string:
-		if t == nil {
-			return "", true, nil
-		}
-		return *t, false, nil
-	case core.Valuer:
-		unwrapped := t.Unwrap()
-		if s, ok := unwrapped.(string); ok {
-			return s, false, nil
-		}
-		return "", false, core.ErrMisuse
-	default:
-		// Reflection-based fallback: handle *T where T implements core.Valuer
-		val, isNil, err := resolveValuerIndirect(c.target)
-		if err != nil || isNil {
-			return "", isNil, err
-		}
-		if s, ok := val.(string); ok {
-			return s, false, nil
-		}
-		return "", false, core.ErrMisuse
-	}
+	return resolveStringTarget(c.target)
 }
 
 // CompileStringConfig applies the given modifiers to a temporary StringChain
