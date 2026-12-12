@@ -73,27 +73,11 @@ func (r *MapRule) Validate(ctx *core.Context) error {
 		defer ctx.Pop()
 	}
 
-	// A nil pointer or nil map is not iterable. "required" rejects it; without
-	// "required" a nil collection is skipped, matching omit-style behavior.
+	if err := r.checkMapLevel(ctx, val); err != nil {
+		return err
+	}
 	if !val.IsValid() || val.IsNil() {
-		// Treat a nil map as length zero for map-level constraints.
-		switch {
-		case r.constraints.Required:
-			return &core.FieldError{Path: ctx.String(), Reason: core.ReasonRequired}
-		case r.constraints.HasMin && r.constraints.MinLen > 0:
-			return &core.FieldError{Path: ctx.String(), Reason: core.ReasonMinLength}
-		case r.constraints.HasMax && r.constraints.MaxLen < 0:
-			return &core.FieldError{Path: ctx.String(), Reason: core.ReasonMaxLength}
-		default:
-			return nil
-		}
-	}
-
-	if r.constraints.HasMin && val.Len() < r.constraints.MinLen {
-		return &core.FieldError{Path: ctx.String(), Value: val.Interface(), Reason: core.ReasonMinLength}
-	}
-	if r.constraints.HasMax && val.Len() > r.constraints.MaxLen {
-		return &core.FieldError{Path: ctx.String(), Value: val.Interface(), Reason: core.ReasonMaxLength}
+		return nil
 	}
 
 	for _, entry := range sortedEntries(val) {
@@ -104,9 +88,37 @@ func (r *MapRule) Validate(ctx *core.Context) error {
 	return nil
 }
 
+// checkMapLevel applies map-level constraints. A nil map is treated as length
+// zero; required takes precedence over the length reasons.
+func (r *MapRule) checkMapLevel(ctx *core.Context, val reflect.Value) error {
+	if !val.IsValid() || val.IsNil() {
+		return r.checkNilMap(ctx)
+	}
+	if r.constraints.HasMin && val.Len() < r.constraints.MinLen {
+		return &core.FieldError{Path: ctx.String(), Value: val.Interface(), Reason: core.ReasonMinLength}
+	}
+	if r.constraints.HasMax && val.Len() > r.constraints.MaxLen {
+		return &core.FieldError{Path: ctx.String(), Value: val.Interface(), Reason: core.ReasonMaxLength}
+	}
+	return nil
+}
+
+func (r *MapRule) checkNilMap(ctx *core.Context) error {
+	switch {
+	case r.constraints.Required:
+		return &core.FieldError{Path: ctx.String(), Reason: core.ReasonRequired}
+	case r.constraints.HasMin && r.constraints.MinLen > 0:
+		return &core.FieldError{Path: ctx.String(), Reason: core.ReasonMinLength}
+	case r.constraints.HasMax && r.constraints.MaxLen < 0:
+		return &core.FieldError{Path: ctx.String(), Reason: core.ReasonMaxLength}
+	default:
+		return nil
+	}
+}
+
 func (r *MapRule) resolveMap() (reflect.Value, error) {
 	val := reflect.ValueOf(r.target)
-	for val.Kind() == reflect.Ptr || val.Kind() == reflect.Interface {
+	for val.Kind() == reflect.Pointer || val.Kind() == reflect.Interface {
 		if val.IsNil() {
 			return reflect.Value{}, nil
 		}

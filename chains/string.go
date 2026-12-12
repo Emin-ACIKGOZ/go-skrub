@@ -204,6 +204,8 @@ func (c *StringChain) NotEmpty() *StringChain {
 // Validate executes all registered validators against the bound target.
 // It returns the first encountered validation error or nil if validation succeeds.
 // Concurrency violations and misuse are returned as explicit errors.
+//
+//nolint:cyclop // Guard, path push/pop, and accumulation flow are intentionally explicit.
 func (c *StringChain) Validate(ctx *core.Context) error {
 	if err := c.Acquire(); err != nil {
 		return err

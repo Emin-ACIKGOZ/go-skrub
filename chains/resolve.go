@@ -12,10 +12,21 @@ import (
 // pathological target shapes cannot loop forever.
 const maxResolveDepth = 32
 
+// valuerType lets resolveValue test for core.Valuer without boxing the value
+// into an interface on the common string/int path.
+var valuerType = reflect.TypeOf((*core.Valuer)(nil)).Elem()
+
 // resolveStringTarget resolves a string target across pointer/interface chains,
 // named string types, and core.Valuer implementations. It reports isNil when a
 // nil pointer/interface is encountered.
 func resolveStringTarget(target any) (string, bool, error) {
+	// Fast path for the most common bound target; avoids reflection entirely.
+	if p, ok := target.(*string); ok {
+		if p == nil {
+			return "", true, nil
+		}
+		return *p, false, nil
+	}
 	v, isNil, err := resolveValue(target, 0)
 	if err != nil || isNil {
 		return "", isNil, err
@@ -31,6 +42,13 @@ func resolveStringTarget(target any) (string, bool, error) {
 // nil pointer/interface is encountered. Values outside the int range are
 // rejected rather than silently truncated.
 func resolveIntTarget(target any) (int, bool, error) {
+	// Fast path for the most common bound target; avoids reflection entirely.
+	if p, ok := target.(*int); ok {
+		if p == nil {
+			return 0, true, nil
+		}
+		return *p, false, nil
+	}
 	v, isNil, err := resolveValue(target, 0)
 	if err != nil || isNil {
 		return 0, isNil, err
@@ -57,6 +75,8 @@ func resolveIntTarget(target any) (int, bool, error) {
 // resolveValue unwraps pointers/interfaces and delegates through core.Valuer
 // until it reaches a concrete value. The returned bool reports a nil pointer or
 // interface encountered on the way.
+//
+//nolint:cyclop // Bounded pointer/Valuer unwrapping is one explicit state machine.
 func resolveValue(target any, depth int) (reflect.Value, bool, error) {
 	if depth > maxResolveDepth {
 		return reflect.Value{}, false, core.ErrMisuse
@@ -69,12 +89,12 @@ func resolveValue(target any, depth int) (reflect.Value, bool, error) {
 		if isNilableKind(v.Kind()) && v.IsNil() {
 			return reflect.Value{}, true, nil
 		}
-		if v.CanInterface() {
+		if v.CanInterface() && v.Type().Implements(valuerType) {
 			if valuer, ok := v.Interface().(core.Valuer); ok {
 				return resolveValue(valuer.Unwrap(), depth+1)
 			}
 		}
-		if v.Kind() == reflect.Ptr || v.Kind() == reflect.Interface {
+		if v.Kind() == reflect.Pointer || v.Kind() == reflect.Interface {
 			v = v.Elem()
 			continue
 		}
@@ -98,7 +118,7 @@ func nilValueError(ctx *core.Context, name string) error {
 
 func isNilableKind(k reflect.Kind) bool {
 	switch k {
-	case reflect.Ptr, reflect.Interface, reflect.Map, reflect.Slice, reflect.Func, reflect.Chan:
+	case reflect.Pointer, reflect.Interface, reflect.Map, reflect.Slice, reflect.Func, reflect.Chan:
 		return true
 	default:
 		return false

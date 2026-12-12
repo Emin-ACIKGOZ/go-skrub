@@ -124,7 +124,7 @@ func isNilRule(rule Rule) bool {
 	}
 	v := reflect.ValueOf(rule)
 	switch v.Kind() {
-	case reflect.Ptr, reflect.Interface, reflect.Map, reflect.Slice, reflect.Func, reflect.Chan:
+	case reflect.Pointer, reflect.Interface, reflect.Map, reflect.Slice, reflect.Func, reflect.Chan:
 		return v.IsNil()
 	default:
 		return false

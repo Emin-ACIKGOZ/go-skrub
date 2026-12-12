@@ -96,7 +96,7 @@ func (r *SliceRule) Validate(ctx *core.Context) error {
 
 func (r *SliceRule) resolveTarget() (reflect.Value, bool, error) {
 	val := reflect.ValueOf(r.target)
-	for val.Kind() == reflect.Ptr || val.Kind() == reflect.Interface {
+	for val.Kind() == reflect.Pointer || val.Kind() == reflect.Interface {
 		if val.IsNil() {
 			return reflect.Value{}, true, nil
 		}
@@ -123,7 +123,7 @@ func (r *SliceRule) validateElements(ctx *core.Context, val reflect.Value) error
 
 	for i := 0; i < val.Len(); i++ {
 		elem := val.Index(i)
-		if elem.Kind() == reflect.Ptr && elem.IsNil() {
+		if elem.Kind() == reflect.Pointer && elem.IsNil() {
 			continue
 		}
 

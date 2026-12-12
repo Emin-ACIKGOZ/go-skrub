@@ -18,7 +18,7 @@ import (
 func ResolveValue(v reflect.Value) any {
 	// If the reflect.Value already represents a pointer or an interface, return the
 	// contained reference directly.
-	if v.Kind() == reflect.Ptr || v.Kind() == reflect.Interface {
+	if v.Kind() == reflect.Pointer || v.Kind() == reflect.Interface {
 		return v.Interface()
 	}
 

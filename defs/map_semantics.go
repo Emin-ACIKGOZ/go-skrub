@@ -84,31 +84,33 @@ func parseMapConstraints(tags []tagparser.Tag) (chains.MapConstraints, error) {
 		switch t.Name {
 		case tagRequired:
 			c.Required = true
-		case tagMin, tagGte:
-			n, err := strconv.Atoi(t.Param)
-			if err != nil {
-				return c, fmt.Errorf("invalid %s parameter %q: %w", t.Name, t.Param, err)
+		case tagMin, tagGte, tagMax, tagLte, tagLen:
+			if err := applyMapLenConstraint(&c, t); err != nil {
+				return c, err
 			}
-			c.MinLen, c.HasMin = n, true
-		case tagMax, tagLte:
-			n, err := strconv.Atoi(t.Param)
-			if err != nil {
-				return c, fmt.Errorf("invalid %s parameter %q: %w", t.Name, t.Param, err)
-			}
-			c.MaxLen, c.HasMax = n, true
-		case "len":
-			n, err := strconv.Atoi(t.Param)
-			if err != nil {
-				return c, fmt.Errorf("invalid len parameter %q: %w", t.Param, err)
-			}
-			c.MinLen, c.HasMin, c.MaxLen, c.HasMax = n, true, n, true
-		case "omitempty", "omitnil", "omitzero", "isdefault":
+		case tagOmitEmpty, tagOmitNil, tagOmitZero, tagIsDefault:
 			// Handled by wrapControlTags.
 		default:
 			return c, fmt.Errorf("validation tag %q is not valid on a map without dive", t.Name)
 		}
 	}
 	return c, nil
+}
+
+func applyMapLenConstraint(c *chains.MapConstraints, t tagparser.Tag) error {
+	n, err := strconv.Atoi(t.Param)
+	if err != nil {
+		return fmt.Errorf("invalid %s parameter %q: %w", t.Name, t.Param, err)
+	}
+	switch t.Name {
+	case tagMin, tagGte:
+		c.MinLen, c.HasMin = n, true
+	case tagMax, tagLte:
+		c.MaxLen, c.HasMax = n, true
+	case tagLen:
+		c.MinLen, c.HasMin, c.MaxLen, c.HasMax = n, true, n, true
+	}
+	return nil
 }
 
 type semanticMapTemplate struct {

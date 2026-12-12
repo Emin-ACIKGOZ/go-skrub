@@ -19,7 +19,7 @@ func TestResolveValue(t *testing.T) {
 
 	// Helper function now uses the standard library alias.
 	isPointer := func(v any) bool {
-		return stdreflect.TypeOf(v).Kind() == stdreflect.Ptr
+		return stdreflect.TypeOf(v).Kind() == stdreflect.Pointer
 	}
 
 	t.Run("Case1_AlreadyPointer", func(t *testing.T) {

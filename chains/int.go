@@ -31,6 +31,8 @@ func (c *IntChain) SetTarget(target any) {
 }
 
 // Validate executes the configured validation logic.
+//
+//nolint:cyclop // Guard, path push/pop, and accumulation flow are intentionally explicit.
 func (c *IntChain) Validate(ctx *core.Context) error {
 	if err := c.Acquire(); err != nil {
 		return err
