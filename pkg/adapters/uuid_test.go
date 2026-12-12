@@ -94,6 +94,17 @@ func TestUUIDPtrConstructor(t *testing.T) {
 	})
 }
 
+func TestUUIDPtrEUnsupportedType(t *testing.T) {
+	t.Parallel()
+
+	if _, err := adapters.UUIDPtrE(42); err == nil {
+		t.Fatal("expected an error for an unsupported input type")
+	}
+	if adapter := adapters.UUIDPtr(42); adapter != nil {
+		t.Fatalf("UUIDPtr should return nil for unsupported input, got %#v", adapter)
+	}
+}
+
 func TestUUIDAdapterIntegration(t *testing.T) {
 	t.Parallel()
 
