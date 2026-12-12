@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	skrub "github.com/Emin-ACIKGOZ/go-skrub"
+	"github.com/Emin-ACIKGOZ/go-skrub/pkg/core"
 )
 
 // TestPublicDefSliceRuleConcurrentReuse exercises the documented contract that a
@@ -61,6 +62,39 @@ func TestPublicTaggedStructSliceConcurrentReuse(t *testing.T) {
 			for j := 0; j < iterations; j++ {
 				if err := skrub.Validate(&p, rule); err != nil {
 					t.Errorf("unexpected validation error: %v", err)
+					return
+				}
+			}
+		}()
+	}
+	wg.Wait()
+}
+
+// TestPublicSliceRuleConcurrentInvalidElementPath verifies that concurrent
+// callers validate the correct element, not just that they avoid a data race.
+func TestPublicSliceRuleConcurrentInvalidElementPath(t *testing.T) {
+	data := []string{"ok", "x", "ok"}
+	rule := skrub.DefSlice().
+		Elements(skrub.DefString().Min(2)).
+		Bind(&data, "data")
+
+	const goroutines = 16
+	const iterations = 20
+
+	var wg sync.WaitGroup
+	wg.Add(goroutines)
+	for i := 0; i < goroutines; i++ {
+		go func() {
+			defer wg.Done()
+			for j := 0; j < iterations; j++ {
+				err := skrub.Validate(&data, rule)
+				fe, ok := err.(*core.FieldError)
+				if !ok {
+					t.Errorf("expected *FieldError, got %T: %v", err, err)
+					return
+				}
+				if fe.Path != "data[1]" {
+					t.Errorf("error path = %q, want %q", fe.Path, "data[1]")
 					return
 				}
 			}
