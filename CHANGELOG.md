@@ -1,0 +1,41 @@
+# Changelog
+
+All notable changes to this project are documented here.
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project intends to follow [Semantic Versioning](https://semver.org/).
+The project has not yet published a tagged release; the entries below describe
+the unreleased modernization branch.
+
+## [Unreleased]
+
+### Changed
+
+- Require Go 1.26.12 (module `go` directive and CI toolchain).
+- Migrate the lint configuration to golangci-lint v2 and pin a compatible action.
+- Return an immutable snapshot from `core.Context.Errors`.
+
+### Fixed
+
+- Remove shared mutable flyweight state from `chains.SliceRule`; concurrent
+  reuse of a bound slice rule is now race-free.
+- Reject nil rules and typed-nil rules with `ErrMisuse` instead of panicking.
+- Return errors for invalid regexes, non-pointer struct binding, unexported
+  field access, nil callbacks/templates, and misconfigured middleware.
+- Reject pointer-to-map and multi-level pointer shapes safely, and bound
+  pointer/alias traversal so malformed definitions terminate.
+- Detect alias cycles instead of exhausting the goroutine stack.
+- Validate all integer widths, named primitive types, and pointer chains.
+- Render map key paths by value and iterate map entries deterministically.
+- Reject malformed `keys` blocks that are missing `endkeys`.
+
+### Removed
+
+- Generated test binaries, CPU/memory profiles, and stale coverage output are no
+  longer tracked.
+
+## Release policy
+
+- Versions follow Semantic Versioning.
+- Each release must have an entry in this file and a signed/annotated Git tag.
+- Security fixes are released for the latest minor line.

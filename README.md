@@ -1,6 +1,6 @@
 # go-skrub
 
-**go-skrub** is a zero-panic, zero-dependency validation library for Go. It provides both a **declarative tag-based API** (compatible with go-validator struct tags) and a **programmatic builder API** for explicit validation rules. Rules are goroutine-safe, allocations are minimal, and misuse always returns errors — never panics.
+**go-skrub** is a zero-dependency validation library for Go. It provides both a **declarative tag-based API** (compatible with go-validator struct tags) and a **programmatic builder API** for explicit validation rules. Stateless rules are goroutine-safe, allocations are minimal, and misuse returns typed errors; the only documented construction panic is `NewMatrixDef(0)`.
 
 ## Features
 
@@ -13,7 +13,7 @@
 - **Recursive validation**: N-dimensional slices, maps with key+value validation
 - **Cross-field validation**: Struct-level callbacks via `ValidateWith`
 - **Programmatic API**: Fluent builder for cases where tags aren't enough
-- **Zero-panic**: All errors are returned — `ErrMisuse`, `ErrConcurrencyViolation`, `ErrPoolExhausted`
+- **Zero-panic**: misuse returns typed errors such as `ErrMisuse`; the only documented construction panic is `NewMatrixDef(0)`
 - **Zero runtime dependencies**: The library itself imports only the Go standard library
 - **HTTP middleware**: Built-in `net/http` support
 - **Adapters**: Validate `time.Time`, UUIDs, and custom types via the `Valuer` interface
@@ -146,7 +146,9 @@ Register custom type validators:
 
 ```go
 skrub.Register(func(u *User, name string) core.Rule {
-    return NewUserChain(u, name)
+    return skrub.DefStruct().
+        Field("Email", skrub.DefString().Email()).
+        Bind(u)
 })
 ```
 
@@ -180,28 +182,37 @@ handler := hooks.Validate(validateRequest, nextHandler)
 Validate custom types without reflection:
 
 ```go
-skrub.String(adapters.Time(t), "created_at").Pattern(`^\d{4}-`)
+skrub.String(adapters.Time(t), "created_at").Pattern(regexp.MustCompile(`^\d{4}-`))
 skrub.String(adapters.UUID(uuidObj), "id").UUID()
 ```
 
 ## Concurrency
 
-- **Stateless Rules** (from `BindStateless` or `Def` → `Bind`): Goroutine-safe, no CAS guards
+- **Stateless Rules** (from `BindStateless` or `Def` → `Bind`): Goroutine-safe, no CAS guards; this includes slice/map element rules
+- **`StructChain`** (`StructDef.Bind`): safe to share when its field rules and struct-level callbacks are safe for concurrent use; create one per goroutine if callbacks hold mutable state
 - **Stateful Chains** (from `skrub.String()`, `chains.NewStringChain()`): CAS-guarded, concurrent access returns `ErrConcurrencyViolation`
-- All Rules are pooled for minimal allocation
+- Contexts are pooled to minimize per-request allocation
 
-## Benchmarks (i5-1135G7, go1.26.3)
+## Benchmarks (i5-1135G7, go1.26.12)
 
 Defaults are goroutine-safe. A `BindCAS()` fast path is available for single-goroutine use.
 
-| Scenario | go-skrub (Bind) | go-skrub (BindCAS) | go-validator |
-|----------|----------------|-------------------|-------------|
-| Small struct (4 fields) | **1,010ns** / 7 allocs | 1,164ns / 13 allocs | 1,620ns / 10 allocs |
-| Deep matrix (1000 el) | **113μs** / 1,252 allocs | **43μs** / 2 allocs | 113μs / 2,322 allocs |
-| URL validation | **305ns** / 2 allocs | — | — |
-| Email validation | **492ns** / 1 alloc | — | 900ns / 5 allocs |
+Command:
 
-`Bind()` is goroutine-safe and at parity with go-validator for structs. `BindCAS()` matches the original zero-alloc performance for single-goroutine use. See `bench_results.txt` for full detail.
+```bash
+GOTOOLCHAIN=go1.26.12 go test -run '^$' \
+  -bench 'Benchmark(Skrub_(Small|DeepMatrix)_Optimized|GoValidator_(Small|DeepMatrix)|Skrub_Validator_(URL|Email))$' \
+  -benchmem -count=5 .
+```
+
+| Scenario | go-skrub | go-validator |
+|----------|----------|--------------|
+| Small struct (4 fields) | **419ns** / 7 allocs | 664ns / 10 allocs |
+| Deep matrix (1000 el) | **22.5µs** / 2 allocs | 48.8µs / 2,322 allocs |
+| URL validation | **111ns** / 2 allocs | — |
+| Email validation | **224ns** / 1 alloc | — |
+
+The table is generated from the named benchmarks above; `bench_results.txt` records the run. `Bind()` is goroutine-safe; `BindCAS()` is the single-goroutine fast path.
 
 ## Error Model
 
@@ -212,7 +223,7 @@ Defaults are goroutine-safe. A `BindCAS()` fast path is available for single-gor
 
 ## Design Goals
 
-- **Correctness first** — no panics, clear error paths, well-defined behavior for edge cases
+- **Correctness first** — misuse returns errors (no panics except the documented `NewMatrixDef(0)`), clear error paths, well-defined edge cases
 - **Zero dependencies** — the library itself imports only stdlib
 - **Performance** — pre-bound rules, immutable configs, minimal allocation on hot paths
 - **Goroutine safety** — stateless Rules safe for concurrent use

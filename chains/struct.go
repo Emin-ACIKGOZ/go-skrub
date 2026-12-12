@@ -17,8 +17,9 @@ type StructFieldRule struct {
 }
 
 // StructChain is a stateless validator that walks struct fields.
-// It is created fresh per Bind() call and does NOT embed BaseChain
-// (no CAS guard). Create one StructChain per goroutine.
+// It has no mutable per-call state and does NOT embed BaseChain (no CAS guard).
+// It is safe to share when all field rules and struct-level callbacks are safe
+// for concurrent use; otherwise create one per goroutine.
 type StructChain struct {
 	target           reflect.Value
 	fields           []StructFieldRule

@@ -38,20 +38,20 @@ These are design decisions where go-skrub deliberately differs from go-validator
 
 **Migration**: If you need generic URI validation, use a custom validator or explicitly validate your scheme separately.
 
-### `required` on non-pointer structs — Always enforced
+### Struct binding requires a pointer
 
-| Tag | go-validator | go-skrub | Rationale |
-|-----|-------------|----------|-----------|
-| `required` on non-pointer struct | Silently skipped (backward compat) | Always enforced | go-validator considers this a design mistake they plan to fix in their next major version. Skrub doesn't replicate it. |
+| Scenario | go-validator | go-skrub | Rationale |
+|----------|-------------|----------|-----------|
+| Non-pointer struct passed to `Bind` | Accepts a value | Returns an error (`ErrMisuse`) | Field rules need addressable targets. Pass `&value`. |
 
-**Migration**: None needed — this is strictly stricter, so previously broken code gets caught earlier.
+**Migration**: pass a pointer to `Bind`/`BindE`.
 
 ### Panics vs Errors
 
 | Scenario | go-validator | go-skrub | Rationale |
 |----------|-------------|----------|-----------|
-| Unknown tag | Panics at validation time | Returns error at Bind time | Errors are recoverable; panics are not. Bind-time errors surface during setup, not at runtime. |
-| `dive` on non-slice field | Panics at validation time | Returns error at Bind time | Same rationale. |
+| Unknown tag | Panics at validation time | `BindE` returns the error at construction; `Bind` returns a rule that fails at `Validate` | Errors are recoverable; panics are not. Use `BindE` to surface setup errors early. |
+| Malformed `dive`/`keys` | Panics at validation time | `BindE` returns the error at construction | Same rationale. |
 
 ### Tag whitespace
 
@@ -67,7 +67,7 @@ These go-validator features work differently or are not yet implemented:
 |---------|--------|-------|
 | `hexcolor`, `rgb`, `rgba`, `hsl`, `hsla`, `cmyk` | ❌ | `iscolor` alias is registered but underlying validators aren't implemented |
 | `keys`/`endkeys` | ✅ | Implemented — works on `map` fields with `dive,keys,...` |
-| `structonly`/`nostructlevel` | ✅ | Parsed and flagged, nested struct control works |
+| `structonly`/`nostructlevel` | ❌ | Rejected at construction; nested struct traversal is not implemented |
 | `isdefault` | ✅ | Implemented — passes only when value IS zero |
 | `omitzero` | ✅ | Implemented (stronger than omitempty for slices/maps) |
 | Alias expansion | ✅ | `RegisterAlias()` with recursive expansion |
@@ -83,8 +83,8 @@ These go-validator features work differently or are not yet implemented:
 |---------|-------------|----------|
 | Struct tags | ✅ | ✅ (UseTags) |
 | Programmatic API | ✅ (RegisterValidation) | ✅ (DefString/Int/Slice builders) |
-| Goroutine-safe singleton | ✅ | ✅ (stateless Rules) |
-| Zero-panic | ❌ | ✅ |
+| Goroutine-safe singleton | ✅ | ✅ (stateless Rules, including slice rules) |
+| Zero-panic | ❌ | ✅ except the documented `NewMatrixDef(0)` construction panic |
 | Zero dependencies | ❌ | ✅ |
 | Error accumulation | ✅ | ✅ (AccumulateErrors) |
 | Cross-field validation | ✅ tags | ✅ (ValidateWith) |
