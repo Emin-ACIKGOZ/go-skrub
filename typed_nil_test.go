@@ -47,6 +47,26 @@ func TestTypedNilOmitInner(t *testing.T) {
 	}
 }
 
+func TestNilSliceElementTemplate(t *testing.T) {
+	type payload struct {
+		Values []string
+	}
+	p := payload{Values: []string{"x"}}
+	var tpl *defs.StringDef
+
+	if err := skrub.DefSlice().Elements(tpl).Bind(&p.Values, "Values").Validate(nil); err == nil {
+		t.Fatal("nil element template must fail")
+	}
+
+	if err := skrub.DefMatrix(1, nil).Bind(&[][]string{{"x"}}, "m").Validate(nil); err == nil {
+		t.Fatal("DefMatrix(1, nil) must fail instead of panicking")
+	}
+
+	if err := skrub.Slice(&p.Values, "Values").Elements(nil).Validate(nil); err == nil {
+		t.Fatal("nil SliceChain element template must fail")
+	}
+}
+
 func TestTypedNilStructFieldRule(t *testing.T) {
 	type payload struct {
 		Name string

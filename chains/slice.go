@@ -3,6 +3,7 @@
 package chains
 
 import (
+	"fmt"
 	"reflect"
 
 	safeReflect "github.com/Emin-ACIKGOZ/go-skrub/internal/skrubreflect"
@@ -143,6 +144,9 @@ func (c *SliceChain) executeElementRules(ctx *core.Context, elementValue reflect
 	bindTarget := safeReflect.ResolveValue(elementValue)
 
 	for j, tmpl := range c.elementTemplates {
+		if isNilRuleInterface(tmpl) {
+			return fmt.Errorf("skrub: nil element template: %w", core.ErrMisuse)
+		}
 		if c.flyweights[j] == nil {
 			// First iteration ever: Initialize the Flyweight.
 			c.flyweights[j] = tmpl.Bind(bindTarget, "")

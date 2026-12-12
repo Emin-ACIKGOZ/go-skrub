@@ -3,6 +3,7 @@
 package chains
 
 import (
+	"fmt"
 	"reflect"
 	"sync"
 
@@ -145,6 +146,9 @@ func (r *SliceRule) validateElements(ctx *core.Context, val reflect.Value) error
 func (r *SliceRule) validateElement(ctx *core.Context, elem reflect.Value, rules []core.Rule, rebindable []core.Rebindable) error {
 	bindTarget := safeReflect.ResolveValue(elem)
 	for j, tmpl := range r.elementTemplates {
+		if isNilRuleInterface(tmpl) {
+			return fmt.Errorf("skrub: nil element template: %w", core.ErrMisuse)
+		}
 		if rules[j] == nil {
 			// First element in this call: bind a fresh rule.
 			rules[j] = tmpl.Bind(bindTarget, "")
