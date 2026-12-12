@@ -4,7 +4,7 @@
 
 ## Features
 
-- **Struct tag validation**: `validate:"required,min=3,max=50,email"` — drop-in compatible with go-validator
+- **Struct tag validation**: `validate:"required,min=3,max=50,email"` — compatible with the documented go-validator tag subset (see `MIGRATION_GUIDE.md` for gaps)
 - **Goroutine-safe rules**: Stateless `Rule` types (`StringRule`, `IntRule`, `SliceRule`, `MapRule`) safe for concurrent use
 - **Error accumulation**: Collect all validation errors instead of short-circuiting — `AccumulateErrors` mode
 - **OR pipe**: `required|email` — first success wins
@@ -137,6 +137,7 @@ matrixTemplate.Bind(&data, "matrix").Validate(ctx)
 type Container struct {
     Data map[string]string `validate:"dive,keys,min=1,max=10,endkeys,required"`
 }
+container := Container{Data: map[string]string{"id": "value"}}
 rule := skrub.DefStruct().UseTags().Bind(&container)
 ```
 
@@ -163,8 +164,9 @@ skrub.RegisterTagValidator("hexcolor", func(param string) (core.Template, error)
 ## Aliases
 
 ```go
-skrub.RegisterAlias("iscolor", "hexcolor|rgb|rgba|hsl|hsla|cmyk")
-// Then use in tags: `validate:"iscolor"`
+// An alias expands to one or more implemented tags.
+skrub.RegisterAlias("contact", "email|url")
+// Then use in tags: `validate:"contact"` accepts an email or an HTTP(S) URL.
 ```
 
 ## HTTP Middleware
@@ -227,7 +229,7 @@ The table is generated from the named benchmarks above; `bench_results.txt` reco
 - **Zero dependencies** — the library itself imports only stdlib
 - **Performance** — pre-bound rules, immutable configs, minimal allocation on hot paths
 - **Goroutine safety** — stateless Rules safe for concurrent use
-- **go-validator compatible** — tag parsing with full structural parity (see `MIGRATION_GUIDE.md`)
+- **go-validator compatible** — parity for the documented tag subset; `MIGRATION_GUIDE.md` lists the intentional gaps
 
 ## License
 

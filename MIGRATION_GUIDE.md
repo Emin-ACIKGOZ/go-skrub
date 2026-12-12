@@ -42,7 +42,7 @@ These are design decisions where go-skrub deliberately differs from go-validator
 
 | Scenario | go-validator | go-skrub | Rationale |
 |----------|-------------|----------|-----------|
-| Non-pointer struct passed to `Bind` | Accepts a value | Returns an error (`ErrMisuse`) | Field rules need addressable targets. Pass `&value`. |
+| Non-pointer struct passed to `Bind` | Accepts a value | `BindE` returns `ErrMisuse`; `Bind` returns a rule that fails at `Validate` | Field rules need addressable targets. Pass `&value`. |
 
 **Migration**: pass a pointer to `Bind`/`BindE`.
 

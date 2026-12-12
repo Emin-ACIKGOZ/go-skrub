@@ -20,10 +20,11 @@ the unreleased modernization branch.
 - Remove shared mutable flyweight state from `chains.SliceRule`; concurrent
   reuse of a bound slice rule is now race-free.
 - Reject nil rules and typed-nil rules with `ErrMisuse` instead of panicking.
-- Return errors for invalid regexes, non-pointer struct binding, unexported
-  field access, nil callbacks/templates, and misconfigured middleware.
-- Reject pointer-to-map and multi-level pointer shapes safely, and bound
-  pointer/alias traversal so malformed definitions terminate.
+- Invalid regexes fail validation deterministically instead of panicking;
+  non-pointer binding, unexported field access, nil callbacks/templates, and
+  misconfigured middleware return errors.
+- Bound pointer unwrapping (including pointer-to-map and multi-level pointers)
+  and alias traversal so malformed definitions terminate.
 - Detect alias cycles instead of exhausting the goroutine stack.
 - Validate all integer widths, named primitive types, and pointer chains.
 - Render map key paths by value and iterate map entries deterministically.

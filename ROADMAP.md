@@ -38,4 +38,4 @@
 - [ ] **`validateFn` tag** — call `Validate() error` on field types
 - [ ] **Full go-validator tag parity** — all ~183 go-validator tags implemented
 - [ ] **Code generation option** — compile-time validation via codegen
-- [ ] **Further memory optimization** — evaluate pooling the per-call `SliceRule` element cache if benchmarks show a worthwhile gain
+- [x] **`SliceRule` per-call cache** — bounded `sync.Pool` of per-call flyweight caches (further tuning only if benchmarks justify it)
