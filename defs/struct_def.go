@@ -245,12 +245,12 @@ func resolveBindTarget(target any) (reflect.Value, core.Rule) {
 		}
 	}
 	val := reflect.ValueOf(target)
-	if val.Kind() != reflect.Ptr {
+	if val.Kind() != reflect.Pointer {
 		return reflect.Value{}, &structErrorRule{
 			err: fmt.Errorf("skrub: StructDef.Bind target must be a struct pointer, got %T: %w", target, core.ErrMisuse),
 		}
 	}
-	for val.Kind() == reflect.Ptr {
+	for val.Kind() == reflect.Pointer {
 		if val.IsNil() {
 			return reflect.Value{}, &structErrorRule{
 				err: fmt.Errorf("skrub: StructDef.Bind target is a nil pointer: %w", core.ErrMisuse),
@@ -405,13 +405,31 @@ func buildTemplateFromTag(tag string, fieldType reflect.Type) (core.Template, er
 	// loop read fieldType.Elem() without assigning it, so multi-level pointers
 	// looped forever.
 	baseType := fieldType
-	for i := 0; baseType.Kind() == reflect.Ptr; i++ {
+	for i := 0; baseType.Kind() == reflect.Pointer; i++ {
 		if i >= maxPointerUnwraps {
 			return nil, fmt.Errorf("unsupported field type %v for tags: pointer depth exceeds %d", fieldType, maxPointerUnwraps)
 		}
 		baseType = baseType.Elem()
 	}
 
+	tpl, err := buildTypedTemplate(result, fieldType, baseType)
+	if err == nil {
+		return tpl, nil
+	}
+	// A tag not handled by the built-in type dispatch may be a user-registered
+	// tag. Only a single non-structural tag is supported, so mixed built-in and
+	// custom tags still fail closed.
+	if errors.Is(err, errUnknownTag) {
+		if custom, ok, customErr := resolveCustomTag(result); customErr != nil {
+			return nil, customErr
+		} else if ok {
+			return custom, nil
+		}
+	}
+	return nil, err
+}
+
+func buildTypedTemplate(result tagparser.ParseResult, fieldType, baseType reflect.Type) (core.Template, error) {
 	switch {
 	case baseType.Kind() == reflect.String:
 		return buildStringTemplate(result)
@@ -426,6 +444,24 @@ func buildTemplateFromTag(tag string, fieldType reflect.Type) (core.Template, er
 	default:
 		return nil, fmt.Errorf("unsupported field type %v for tags", fieldType)
 	}
+}
+
+func resolveCustomTag(result tagparser.ParseResult) (core.Template, bool, error) {
+	if len(result.Tags) != 1 || result.HasOrGroups || result.HasKeys {
+		return nil, false, nil
+	}
+	t := result.Tags[0]
+	if isControlTagName(t.Name) || isBuiltinTag(t.Name) {
+		return nil, false, nil
+	}
+	tpl, err := ResolveTag(t.Name, t.Param)
+	if err != nil {
+		if errors.Is(err, errUnknownTag) {
+			return nil, false, nil
+		}
+		return nil, true, err
+	}
+	return tpl, true, nil
 }
 
 // buildMapTemplate builds a MapRule template from parsed tags with keys/endkeys.
@@ -446,7 +482,31 @@ const (
 	tagLt            = "lt"
 	tagStructOnly    = "structonly"
 	tagNoStructLevel = "nostructlevel"
+	tagOmitEmpty     = "omitempty"
+	tagOmitNil       = "omitnil"
+	tagOmitZero      = "omitzero"
+	tagIsDefault     = "isdefault"
+	tagLen           = "len"
 )
+
+// errUnknownTag lets the tag builder distinguish an unregistered tag (which may
+// be a user extension) from a malformed parameter or unsupported type.
+var errUnknownTag = errors.New("unknown validation tag")
+
+// isBuiltinTag reports whether name is handled by the built-in type dispatch.
+// Such a tag must never fall through to the extensible registry: doing so would
+// bind, for example, the string `email` template to an int field when the
+// built-in dispatch correctly rejected it as inapplicable.
+func isBuiltinTag(name string) bool {
+	switch name {
+	case tagRequired, tagMin, tagMax, tagLen, tagEq, tagNe, tagGt, tagLt,
+		tagGte, tagLte, "email", "url", "uuid", "ip", "ipv4", "ipv6",
+		"min_len", "max_len":
+		return true
+	default:
+		return false
+	}
+}
 
 func isIntKind(kind reflect.Kind) bool {
 	switch kind {
@@ -685,7 +745,7 @@ func buildIntDefFromTags(tags []tagparser.Tag) (*IntDef, error) {
 // isControlTagName returns true for structural tag names that are not validators.
 func isControlTagName(name string) bool {
 	switch name {
-	case tagDive, "omitempty", "omitnil", "omitzero", "isdefault":
+	case tagDive, tagOmitEmpty, tagOmitNil, tagOmitZero, tagIsDefault:
 		return true
 	default:
 		return false
@@ -762,7 +822,7 @@ func applyStringTag(def *StringDef, name, param string) error {
 			return fmt.Errorf("invalid max parameter %q: %w", param, err)
 		}
 		def.Max(n)
-	case "len":
+	case tagLen:
 		n, err := strconv.Atoi(param)
 		if err != nil {
 			return fmt.Errorf("invalid len parameter %q: %w", param, err)
@@ -811,7 +871,7 @@ func applyStringTag(def *StringDef, name, param string) error {
 	case tagStructOnly, tagNoStructLevel:
 		return unsupportedStructuralTag(name)
 	default:
-		return fmt.Errorf("unknown validation tag %q for string field", name)
+		return fmt.Errorf("%w %q for string field", errUnknownTag, name)
 	}
 	return nil
 }
@@ -831,7 +891,7 @@ func applyIntTag(def *IntDef, name, param string) error {
 	case tagStructOnly, tagNoStructLevel:
 		return unsupportedStructuralTag(name)
 	default:
-		return fmt.Errorf("unknown validation tag %q for integer field", name)
+		return fmt.Errorf("%w %q for integer field", errUnknownTag, name)
 	}
 	return nil
 }
@@ -892,7 +952,7 @@ func applySliceTag(def *SliceDef, name, param string) error {
 		}
 		def.MaxLen(n)
 	default:
-		return fmt.Errorf("unknown validation tag %q for slice field", name)
+		return fmt.Errorf("%w %q for slice field", errUnknownTag, name)
 	}
 	return nil
 }

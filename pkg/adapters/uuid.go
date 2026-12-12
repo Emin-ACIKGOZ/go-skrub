@@ -4,6 +4,7 @@ package adapters
 
 import (
 	"fmt"
+	"reflect"
 
 	"github.com/Emin-ACIKGOZ/go-skrub/pkg/core"
 )
@@ -29,7 +30,7 @@ type UUIDAdapter struct {
 // Unwrap returns the string representation of the underlying UUID value.
 // If the underlying value is nil, Unwrap returns an empty string.
 func (u *UUIDAdapter) Unwrap() any {
-	if u.Val == nil {
+	if u == nil || u.Val == nil {
 		return ""
 	}
 	return u.Val.String()
@@ -51,6 +52,12 @@ func UUID(u UUIDStringer) *UUIDAdapter {
 // A nil input is a valid nil UUID and produces an adapter whose Unwrap is "".
 func UUIDPtrE(u any) (*UUIDAdapter, error) {
 	if u == nil {
+		return &UUIDAdapter{Val: nil}, nil
+	}
+	// A typed nil pointer must not be stored as a non-nil Stringer: calling
+	// String() on it would panic. Treat it as a nil UUID.
+	v := reflect.ValueOf(u)
+	if v.Kind() == reflect.Pointer && v.IsNil() {
 		return &UUIDAdapter{Val: nil}, nil
 	}
 
@@ -75,7 +82,7 @@ func UUIDPtrE(u any) (*UUIDAdapter, error) {
 //
 // Example:
 //
-//	skrub.String(adapters.UUIDPtr(&ptrToID), "id").UUID()
+//	skrub.String(adapters.UUIDPtr(ptrToID), "id").UUID()
 func UUIDPtr(u any) *UUIDAdapter {
 	adapter, err := UUIDPtrE(u)
 	if err != nil {

@@ -34,7 +34,7 @@ func RegisterTagValidator(tagName string, factory TagTemplateFunc) {
 func ResolveTag(tagName, param string) (core.Template, error) {
 	factoryIface, ok := tagValidatorRegistry.Load(tagName)
 	if !ok {
-		return nil, fmt.Errorf("unknown validation tag %q", tagName)
+		return nil, fmt.Errorf("%w %q", errUnknownTag, tagName)
 	}
 	factory, ok := factoryIface.(TagTemplateFunc)
 	if !ok || factory == nil {

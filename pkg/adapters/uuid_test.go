@@ -94,6 +94,31 @@ func TestUUIDPtrConstructor(t *testing.T) {
 	})
 }
 
+func TestUUIDAdapterNilReceiverUnwrap(t *testing.T) {
+	t.Parallel()
+
+	var adapter *adapters.UUIDAdapter
+	if got := adapter.Unwrap(); got != "" {
+		t.Fatalf("nil adapter should unwrap to empty string, got %v", got)
+	}
+}
+
+func TestUUIDPtrETypedNil(t *testing.T) {
+	t.Parallel()
+
+	var typedNil *MockUUID
+	adapter, err := adapters.UUIDPtrE(typedNil)
+	if err != nil {
+		t.Fatalf("typed nil UUID should be accepted as nil: %v", err)
+	}
+	if adapter == nil || adapter.Val != nil {
+		t.Fatalf("typed nil UUID should produce a nil-valued adapter, got %#v", adapter)
+	}
+	if adapter.Unwrap() != "" {
+		t.Fatalf("typed nil UUID should unwrap to empty string, got %v", adapter.Unwrap())
+	}
+}
+
 func TestUUIDPtrEUnsupportedType(t *testing.T) {
 	t.Parallel()
 
