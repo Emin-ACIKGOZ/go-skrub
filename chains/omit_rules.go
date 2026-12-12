@@ -39,19 +39,17 @@ func (r *OmitEmptyRule) isEmpty() bool {
 		return true
 	}
 	rv := reflect.ValueOf(r.target)
-	for rv.Kind() == reflect.Ptr || rv.Kind() == reflect.Interface {
+	for rv.Kind() == reflect.Pointer || rv.Kind() == reflect.Interface {
 		if rv.IsNil() {
 			return true
 		}
 		rv = rv.Elem()
 	}
-	switch rv.Kind() {
-	case reflect.Map, reflect.Slice, reflect.String, reflect.Array:
-		// omitempty skips non-nil but zero-length collections and strings.
-		return rv.Len() == 0
-	default:
-		return rv.IsZero()
-	}
+	// Match go-validator: omitempty skips nil collections/pointers and zero
+	// scalars, but NOT non-nil empty slices/maps (use omitzero for length-zero
+	// collections). IsZero reports nil slices/maps as zero and non-nil empty
+	// collections as non-zero.
+	return rv.IsZero()
 }
 
 // OmitNilRule skips validation only if the value is nil.
@@ -87,7 +85,7 @@ func (r *OmitNilRule) isNil() bool {
 	rv := reflect.ValueOf(r.target)
 	// Targets are usually addresses of fields, so unwrap the outer pointer(s)
 	// before deciding whether the field value itself is nil.
-	for rv.Kind() == reflect.Ptr || rv.Kind() == reflect.Interface {
+	for rv.Kind() == reflect.Pointer || rv.Kind() == reflect.Interface {
 		if rv.IsNil() {
 			return true
 		}
@@ -133,7 +131,7 @@ func (r *OmitZeroRule) isZero() bool {
 		return true
 	}
 	rv := reflect.ValueOf(r.target)
-	for rv.Kind() == reflect.Ptr {
+	for rv.Kind() == reflect.Pointer {
 		if rv.IsNil() {
 			return true
 		}
@@ -184,7 +182,7 @@ func (r *IsDefaultRule) isZero() bool {
 		return true
 	}
 	rv := reflect.ValueOf(r.target)
-	for rv.Kind() == reflect.Ptr {
+	for rv.Kind() == reflect.Pointer {
 		if rv.IsNil() {
 			return true
 		}

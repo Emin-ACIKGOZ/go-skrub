@@ -164,7 +164,7 @@ func TestMapNilLengthConstraints(t *testing.T) {
 	}
 }
 
-func TestMapOmitEmptySkipsNilAndEmpty(t *testing.T) {
+func TestMapOmitEmptyNilVsEmpty(t *testing.T) {
 	type payload struct {
 		Values map[string]string `validate:"omitempty,min=2"`
 	}
@@ -174,8 +174,35 @@ func TestMapOmitEmptySkipsNilAndEmpty(t *testing.T) {
 		t.Fatalf("omitempty should skip nil map: %v", err)
 	}
 
+	// go-validator treats a non-nil empty map as present, so min=2 must run.
 	empty := payload{Values: map[string]string{}}
-	if err := skrub.DefStruct().UseTags().Bind(&empty).Validate(nil); err != nil {
-		t.Fatalf("omitempty should skip empty map: %v", err)
+	if err := skrub.DefStruct().UseTags().Bind(&empty).Validate(nil); err == nil {
+		t.Fatal("omitempty must not skip a non-nil empty map")
+	}
+
+	ok := payload{Values: map[string]string{"a": "1", "b": "2"}}
+	if err := skrub.DefStruct().UseTags().Bind(&ok).Validate(nil); err != nil {
+		t.Fatalf("2-entry map should pass min=2: %v", err)
+	}
+}
+
+func TestSliceOmitEmptyNilVsEmpty(t *testing.T) {
+	type payload struct {
+		Values []string `validate:"omitempty,min=2"`
+	}
+
+	nilSlice := payload{}
+	if err := skrub.DefStruct().UseTags().Bind(&nilSlice).Validate(nil); err != nil {
+		t.Fatalf("omitempty should skip nil slice: %v", err)
+	}
+
+	empty := payload{Values: []string{}}
+	if err := skrub.DefStruct().UseTags().Bind(&empty).Validate(nil); err == nil {
+		t.Fatal("omitempty must not skip a non-nil empty slice")
+	}
+
+	ok := payload{Values: []string{"a", "b"}}
+	if err := skrub.DefStruct().UseTags().Bind(&ok).Validate(nil); err != nil {
+		t.Fatalf("2-element slice should pass min=2: %v", err)
 	}
 }
