@@ -10,18 +10,35 @@ import (
 	"github.com/Emin-ACIKGOZ/go-skrub/pkg/core"
 )
 
+// flyweightCache is a per-call cache of element rules. A cache is owned by one
+// Validate call at a time; the pool only recycles it between calls of the same
+// SliceRule, so cached rules always match the same element templates.
+type flyweightCache struct {
+	rules      []core.Rule
+	rebindable []core.Rebindable
+}
+
+func (c *flyweightCache) get(n int) ([]core.Rule, []core.Rebindable) {
+	if cap(c.rules) < n {
+		c.rules = make([]core.Rule, n)
+		c.rebindable = make([]core.Rebindable, n)
+	}
+	c.rules = c.rules[:n]
+	c.rebindable = c.rebindable[:n]
+	return c.rules, c.rebindable
+}
+
 // SliceRule is a goroutine-safe validation rule for slice values.
-// Flyweight rules are pre-allocated once under a mutex and reused
-// via SetTarget() for all subsequent element iterations.
+// Configuration and templates are immutable after construction. Element rules
+// live in a pool of per-call caches: a cache is used by exactly one Validate
+// call at a time, so concurrent callers never share mutable rule state, while
+// sequential calls reuse the bound rule instances.
 type SliceRule struct {
 	config           *core.ChainConfig
 	target           any
 	name             string
 	elementTemplates []core.Template
-	mu               sync.Mutex
-	rules            []core.Rule
-	rebindable       []core.Rebindable
-	initialized      bool
+	cachePool        sync.Pool
 }
 
 // NewSliceRule creates a SliceRule from the given config, target, name,
@@ -32,7 +49,15 @@ func NewSliceRule(config *core.ChainConfig, target any, name string, elementTemp
 		target:           target,
 		name:             name,
 		elementTemplates: elementTemplates,
+		cachePool:        sync.Pool{New: func() any { return &flyweightCache{} }},
 	}
+}
+
+// SetTarget updates the validation target, enabling the flyweight pattern.
+// It must not be called concurrently with Validate on the same rule; bind a
+// separate rule per concurrent fixed target instead.
+func (r *SliceRule) SetTarget(target any) {
+	r.target = target
 }
 
 // Validate executes all slice-level validators and recursively validates
@@ -83,17 +108,12 @@ func (r *SliceRule) validateElements(ctx *core.Context, val reflect.Value) error
 		return nil
 	}
 
-	// Lazy pre-allocation: initialize flyweight rules once, protected by mutex.
-	// Subsequent calls use SetTarget() on the pre-bound rules (zero alloc per element).
-	if !r.initialized {
-		r.mu.Lock()
-		if !r.initialized {
-			r.rules = make([]core.Rule, tmplCount)
-			r.rebindable = make([]core.Rebindable, tmplCount)
-			r.initialized = true
-		}
-		r.mu.Unlock()
-	}
+	// The flyweight cache belongs to this Validate call only. Sharing it across
+	// calls would reintroduce the data race this design fixes: SetTarget mutates
+	// rule state, so two goroutines must never share a mutable element rule.
+	cache := r.cachePool.Get().(*flyweightCache)
+	defer r.cachePool.Put(cache)
+	rules, rebindable := cache.get(tmplCount)
 
 	for i := 0; i < val.Len(); i++ {
 		elem := val.Index(i)
@@ -105,27 +125,36 @@ func (r *SliceRule) validateElements(ctx *core.Context, val reflect.Value) error
 			return err
 		}
 
-		bindTarget := safeReflect.ResolveValue(elem)
-		for j, tmpl := range r.elementTemplates {
-			if r.rules[j] == nil {
-				// First element: Bind to create the flyweight Rule
-				r.rules[j] = tmpl.Bind(bindTarget, "")
-				if rb, ok := r.rules[j].(core.Rebindable); ok {
-					r.rebindable[j] = rb
-				}
-			} else if r.rebindable[j] != nil {
-				// Subsequent elements: reuse via SetTarget (zero alloc)
-				r.rebindable[j].SetTarget(bindTarget)
-			} else {
-				r.rules[j] = tmpl.Bind(bindTarget, "")
-			}
-
-			if err := r.rules[j].Validate(ctx); err != nil {
-				ctx.Pop()
-				return err
-			}
-		}
+		err := r.validateElement(ctx, elem, rules, rebindable)
 		ctx.Pop()
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// validateElement applies every element template to one slice element using
+// the caller-owned flyweight cache.
+func (r *SliceRule) validateElement(ctx *core.Context, elem reflect.Value, rules []core.Rule, rebindable []core.Rebindable) error {
+	bindTarget := safeReflect.ResolveValue(elem)
+	for j, tmpl := range r.elementTemplates {
+		if rules[j] == nil {
+			// First element in this call: bind a fresh rule.
+			rules[j] = tmpl.Bind(bindTarget, "")
+			if rb, ok := rules[j].(core.Rebindable); ok {
+				rebindable[j] = rb
+			}
+		} else if rebindable[j] != nil {
+			// Reuse within this call: the rule is not visible to other calls.
+			rebindable[j].SetTarget(bindTarget)
+		} else {
+			rules[j] = tmpl.Bind(bindTarget, "")
+		}
+
+		if err := rules[j].Validate(ctx); err != nil {
+			return err
+		}
 	}
 	return nil
 }
