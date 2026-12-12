@@ -3,6 +3,7 @@
 package skrub
 
 import (
+	"errors"
 	"fmt"
 	"reflect"
 
@@ -91,25 +92,28 @@ func ValidateWithConfig(cfg core.Config, rules ...Rule) error {
 // ValidationErrors and fills an empty path from the current context so callers
 // receive exactly one entry per failure rather than a pathless aggregate.
 func recordRuleError(ctx *core.Context, err error) {
-	switch e := err.(type) {
-	case *core.FieldError:
-		if e.Path == "" {
-			copied := *e
-			copied.Path = ctx.String()
-			e = &copied
-		}
-		ctx.RecordError(e)
-	case core.ValidationErrors:
-		for _, nested := range e {
+	var aggregate core.ValidationErrors
+	if errors.As(err, &aggregate) {
+		for _, nested := range aggregate {
 			recordRuleError(ctx, nested)
 		}
-	default:
-		ctx.RecordError(&core.FieldError{
-			Path:   ctx.String(),
-			Reason: err.Error(),
-			Cause:  err,
-		})
+		return
 	}
+	var fieldErr *core.FieldError
+	if errors.As(err, &fieldErr) {
+		if fieldErr.Path == "" {
+			copied := *fieldErr
+			copied.Path = ctx.String()
+			fieldErr = &copied
+		}
+		ctx.RecordError(fieldErr)
+		return
+	}
+	ctx.RecordError(&core.FieldError{
+		Path:   ctx.String(),
+		Reason: err.Error(),
+		Cause:  err,
+	})
 }
 
 // isNilRule reports whether rule is nil or a typed nil pointer. Calling a

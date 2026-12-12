@@ -60,6 +60,19 @@ func (c *StructChain) Validate(ctx *core.Context) error {
 // validateFields iterates all registered field rules and collects or returns errors.
 func (c *StructChain) validateFields(ctx *core.Context) error {
 	for _, f := range c.fields {
+		if isNilRuleInterface(f.Rule) {
+			if err := ctx.Push(f.Name); err != nil {
+				return err
+			}
+			err := fmt.Errorf("skrub: field %q has a nil rule: %w", f.Name, core.ErrMisuse)
+			if ctx.IsAccumulating() {
+				recordFieldErrors(ctx, err)
+				ctx.Pop()
+				continue
+			}
+			ctx.Pop()
+			return err
+		}
 		if err := ctx.Push(f.Name); err != nil {
 			return err
 		}
@@ -93,7 +106,7 @@ func (c *StructChain) runStructValidators(ctx *core.Context) error {
 	sl := &structLevelImpl{target: c.target, ctx: ctx}
 	for _, fn := range c.structValidators {
 		if fn == nil {
-			continue
+			return fmt.Errorf("skrub: nil struct-level validator: %w", core.ErrMisuse)
 		}
 		if err := fn(sl); err != nil {
 			if ctx.IsAccumulating() {

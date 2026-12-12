@@ -29,16 +29,18 @@ func RegisterAlias(alias, expansion string) {
 // behavior where aliases are expanded before tag parsing. Cycles and excessive
 // depth return an error instead of exhausting the goroutine stack.
 const (
-	expandSplitLimit  = 2
-	maxAliasDepth     = 64
-	maxPointerUnwraps = 32
+	expandSplitLimit   = 2
+	maxAliasDepth      = 64
+	maxPointerUnwraps  = 32
+	maxAliasExpansions = 1024
 )
 
 func expandAliases(tag string) (string, error) {
-	return expandAliasesRec(tag, make(map[string]struct{}), 0)
+	budget := maxAliasExpansions
+	return expandAliasesRec(tag, make(map[string]struct{}), 0, &budget)
 }
 
-func expandAliasesRec(tag string, seen map[string]struct{}, depth int) (string, error) {
+func expandAliasesRec(tag string, seen map[string]struct{}, depth int, budget *int) (string, error) {
 	if depth > maxAliasDepth {
 		return "", errors.New("skrub: alias expansion depth exceeded")
 	}
@@ -51,7 +53,7 @@ func expandAliasesRec(tag string, seen map[string]struct{}, depth int) (string, 
 		}
 		// Check if the entire part is an alias (no param)
 		if expansion, ok := tagAliases.Load(part); ok {
-			next, err := expandAlias(part, expansion.(string), seen, depth)
+			next, err := expandAlias(part, expansion.(string), seen, depth, budget)
 			if err != nil {
 				return "", err
 			}
@@ -64,7 +66,7 @@ func expandAliasesRec(tag string, seen map[string]struct{}, depth int) (string, 
 			orPart = strings.TrimSpace(orPart)
 			name := strings.SplitN(orPart, "=", expandSplitLimit)[0]
 			if expansion, ok := tagAliases.Load(name); ok {
-				next, err := expandAlias(name, expansion.(string), seen, depth)
+				next, err := expandAlias(name, expansion.(string), seen, depth, budget)
 				if err != nil {
 					return "", err
 				}
@@ -82,13 +84,17 @@ func expandAliasesRec(tag string, seen map[string]struct{}, depth int) (string, 
 	return strings.Join(expanded, ","), nil
 }
 
-func expandAlias(name, expansion string, seen map[string]struct{}, depth int) (string, error) {
+func expandAlias(name, expansion string, seen map[string]struct{}, depth int, budget *int) (string, error) {
 	if _, ok := seen[name]; ok {
 		return "", fmt.Errorf("skrub: alias cycle detected at %q", name)
 	}
+	if *budget <= 0 {
+		return "", errors.New("skrub: alias expansion budget exceeded")
+	}
+	*budget--
 	seen[name] = struct{}{}
 	defer delete(seen, name)
-	return expandAliasesRec(expansion, seen, depth+1)
+	return expandAliasesRec(expansion, seen, depth+1, budget)
 }
 
 // StructDef defines validation rules for a struct type.
@@ -211,11 +217,18 @@ func (d *StructDef) Bind(target any) core.Rule {
 	return chains.NewStructChain(val, compiled, structValidators)
 }
 
-// BindE is Bind with construction errors reported directly. Bind represents
-// invalid tags, unsupported types, or malformed keys as a rule that fails when
-// Validate is called; BindE returns that error while still constructing the
-// rule graph.
+// BindE is Bind with construction errors reported directly. On error it returns
+// (nil, err); Bind instead returns a rule that fails when Validate is called.
 func (d *StructDef) BindE(target any) (core.Rule, error) {
+	d.mu.Lock()
+	for _, fn := range d.structValidators {
+		if fn == nil {
+			d.mu.Unlock()
+			return nil, fmt.Errorf("skrub: nil struct-level validator: %w", core.ErrMisuse)
+		}
+	}
+	d.mu.Unlock()
+
 	rule := d.Bind(target)
 	if errRule, ok := rule.(*structErrorRule); ok {
 		return nil, errRule.err
@@ -288,7 +301,7 @@ func bindExplicitFields(fields []fieldRegistration, fc *structFieldCacheData, va
 	compiled := make([]chains.StructFieldRule, 0, len(fields))
 
 	for _, f := range fields {
-		if f.Template == nil {
+		if isNilTemplate(f.Template) {
 			return []chains.StructFieldRule{{
 				Rule: &structErrorRule{err: fmt.Errorf("skrub: field %q has a nil template: %w", f.Name, core.ErrMisuse)},
 			}}, used

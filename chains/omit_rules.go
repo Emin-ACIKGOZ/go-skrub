@@ -22,7 +22,7 @@ func NewOmitEmptyRule(inner core.Rule, target any) *OmitEmptyRule {
 
 // Validate implements core.Rule. Skips if the target value is empty.
 func (r *OmitEmptyRule) Validate(ctx *core.Context) error {
-	if r.inner == nil {
+	if isNilRuleInterface(r.inner) {
 		return core.ErrMisuse
 	}
 	if ctx == nil {
@@ -68,7 +68,7 @@ func NewOmitNilRule(inner core.Rule, target any) *OmitNilRule {
 
 // Validate implements core.Rule. Skips if the target value is nil.
 func (r *OmitNilRule) Validate(ctx *core.Context) error {
-	if r.inner == nil {
+	if isNilRuleInterface(r.inner) {
 		return core.ErrMisuse
 	}
 	if ctx == nil {
@@ -116,7 +116,7 @@ func NewOmitZeroRule(inner core.Rule, target any) *OmitZeroRule {
 
 // Validate implements core.Rule. Skips if the target value is zero.
 func (r *OmitZeroRule) Validate(ctx *core.Context) error {
-	if r.inner == nil {
+	if isNilRuleInterface(r.inner) {
 		return core.ErrMisuse
 	}
 	if ctx == nil {
@@ -162,7 +162,7 @@ func NewIsDefaultRule(inner core.Rule, target any) *IsDefaultRule {
 
 // Validate implements core.Rule. Passes only if the target value is zero.
 func (r *IsDefaultRule) Validate(ctx *core.Context) error {
-	if r.inner == nil {
+	if isNilRuleInterface(r.inner) {
 		return core.ErrMisuse
 	}
 	if r.isZero() {
@@ -213,13 +213,13 @@ func (r *OrRule) Validate(ctx *core.Context) error {
 		return core.ErrMisuse
 	}
 	if len(r.alternatives) == 1 {
-		if r.alternatives[0] == nil {
+		if isNilRuleInterface(r.alternatives[0]) {
 			return core.ErrMisuse
 		}
 		return r.alternatives[0].Validate(ctx)
 	}
 	for _, alt := range r.alternatives {
-		if alt == nil {
+		if isNilRuleInterface(alt) {
 			continue
 		}
 		if err := alt.Validate(ctx); err == nil {
@@ -227,7 +227,7 @@ func (r *OrRule) Validate(ctx *core.Context) error {
 		}
 	}
 	last := r.alternatives[len(r.alternatives)-1]
-	if last == nil {
+	if isNilRuleInterface(last) {
 		return core.ErrMisuse
 	}
 	return last.Validate(ctx)

@@ -103,8 +103,8 @@ func TestZeroPanicStructMisuse(t *testing.T) {
 
 	mustNotPanic(t, "nil callback", func() {
 		s := sample{Name: "ok"}
-		if err := skrub.DefStruct().ValidateWith(nil).Bind(&s).Validate(nil); err != nil {
-			t.Errorf("nil callback should be ignored, got %v", err)
+		if err := skrub.DefStruct().ValidateWith(nil).Bind(&s).Validate(nil); err == nil {
+			t.Error("nil callback: want an error")
 		}
 	})
 
