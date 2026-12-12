@@ -26,10 +26,22 @@ func RegisterAlias(alias, expansion string) {
 
 // expandAliases expands any alias references in a tag string by recursively
 // replacing alias names with their expansions. Matches go-validator's alias
-// behavior where aliases are expanded before tag parsing.
-const expandSplitLimit = 2
+// behavior where aliases are expanded before tag parsing. Cycles and excessive
+// depth return an error instead of exhausting the goroutine stack.
+const (
+	expandSplitLimit  = 2
+	maxAliasDepth     = 64
+	maxPointerUnwraps = 32
+)
 
-func expandAliases(tag string) string {
+func expandAliases(tag string) (string, error) {
+	return expandAliasesRec(tag, make(map[string]struct{}), 0)
+}
+
+func expandAliasesRec(tag string, seen map[string]struct{}, depth int) (string, error) {
+	if depth > maxAliasDepth {
+		return "", errors.New("skrub: alias expansion depth exceeded")
+	}
 	parts := strings.Split(tag, ",")
 	expanded := make([]string, 0, len(parts))
 	for _, part := range parts {
@@ -39,7 +51,11 @@ func expandAliases(tag string) string {
 		}
 		// Check if the entire part is an alias (no param)
 		if expansion, ok := tagAliases.Load(part); ok {
-			expanded = append(expanded, expandAliases(expansion.(string)))
+			next, err := expandAlias(part, expansion.(string), seen, depth)
+			if err != nil {
+				return "", err
+			}
+			expanded = append(expanded, next)
 			continue
 		}
 		// Check for aliases in OR branches
@@ -48,19 +64,31 @@ func expandAliases(tag string) string {
 			orPart = strings.TrimSpace(orPart)
 			name := strings.SplitN(orPart, "=", expandSplitLimit)[0]
 			if expansion, ok := tagAliases.Load(name); ok {
+				next, err := expandAlias(name, expansion.(string), seen, depth)
+				if err != nil {
+					return "", err
+				}
 				// Extract param if present
 				vals := strings.SplitN(orPart, "=", expandSplitLimit)
-				expandedOr := expandAliases(expansion.(string))
 				if len(vals) > 1 {
 					// Append param to the last tag in the expansion
-					expandedOr = expandedOr + "=" + vals[1]
+					next = next + "=" + vals[1]
 				}
-				orParts[i] = expandedOr
+				orParts[i] = next
 			}
 		}
 		expanded = append(expanded, strings.Join(orParts, "|"))
 	}
-	return strings.Join(expanded, ",")
+	return strings.Join(expanded, ","), nil
+}
+
+func expandAlias(name, expansion string, seen map[string]struct{}, depth int) (string, error) {
+	if _, ok := seen[name]; ok {
+		return "", fmt.Errorf("skrub: alias cycle detected at %q", name)
+	}
+	seen[name] = struct{}{}
+	defer delete(seen, name)
+	return expandAliasesRec(expansion, seen, depth+1)
 }
 
 // StructDef defines validation rules for a struct type.
@@ -186,7 +214,17 @@ func (d *StructDef) Bind(target any) core.Rule {
 // resolveBindTarget unwraps the target pointer and validates it's a struct.
 // Returns the unwrapped reflect.Value and an error rule if the target is invalid.
 func resolveBindTarget(target any) (reflect.Value, core.Rule) {
+	if target == nil {
+		return reflect.Value{}, &structErrorRule{
+			err: fmt.Errorf("skrub: StructDef.Bind target must be a struct pointer: %w", core.ErrMisuse),
+		}
+	}
 	val := reflect.ValueOf(target)
+	if val.Kind() != reflect.Ptr {
+		return reflect.Value{}, &structErrorRule{
+			err: fmt.Errorf("skrub: StructDef.Bind target must be a struct pointer, got %T: %w", target, core.ErrMisuse),
+		}
+	}
 	for val.Kind() == reflect.Ptr {
 		if val.IsNil() {
 			return reflect.Value{}, &structNilRule{}
@@ -195,7 +233,12 @@ func resolveBindTarget(target any) (reflect.Value, core.Rule) {
 	}
 	if val.Kind() != reflect.Struct {
 		return reflect.Value{}, &structErrorRule{
-			err: fmt.Errorf("skrub: StructDef.Bind target must be a struct pointer, got %T", target),
+			err: fmt.Errorf("skrub: StructDef.Bind target must be a struct pointer, got %T: %w", target, core.ErrMisuse),
+		}
+	}
+	if !val.CanAddr() {
+		return reflect.Value{}, &structErrorRule{
+			err: fmt.Errorf("skrub: StructDef.Bind target is not addressable: %w", core.ErrMisuse),
 		}
 	}
 	return val, nil
@@ -213,11 +256,12 @@ func getFieldCache(target any, t reflect.Type) *structFieldCacheData {
 	return cacheIface.(*structFieldCacheData)
 }
 
-// compiledError checks if a compiled field list contains an error rule.
+// compiledError returns the first construction-error rule in a compiled field
+// list. Scanning every entry matters because error rules are not always first.
 func compiledError(compiled []chains.StructFieldRule) core.Rule {
-	if len(compiled) > 0 {
-		if _, ok := compiled[0].Rule.(*structErrorRule); ok {
-			return compiled[0].Rule
+	for _, cf := range compiled {
+		if _, ok := cf.Rule.(*structErrorRule); ok {
+			return cf.Rule
 		}
 	}
 	return nil
@@ -230,6 +274,11 @@ func bindExplicitFields(fields []fieldRegistration, fc *structFieldCacheData, va
 	compiled := make([]chains.StructFieldRule, 0, len(fields))
 
 	for _, f := range fields {
+		if f.Template == nil {
+			return []chains.StructFieldRule{{
+				Rule: &structErrorRule{err: fmt.Errorf("skrub: field %q has a nil template: %w", f.Name, core.ErrMisuse)},
+			}}, used
+		}
 		idx, ok := fc.names[f.Name]
 		if !ok {
 			return []chains.StructFieldRule{{
@@ -313,7 +362,10 @@ func bindTaggedFields(fc *structFieldCacheData, val reflect.Value, tagName strin
 //
 //nolint:cyclop // Type dispatch with string/int/slice/map is inherently branching
 func buildTemplateFromTag(tag string, fieldType reflect.Type) (core.Template, error) {
-	tag = expandAliases(tag)
+	tag, err := expandAliases(tag)
+	if err != nil {
+		return nil, err
+	}
 	result, err := tagparser.Parse(tag)
 	if err != nil {
 		return nil, err
@@ -322,21 +374,28 @@ func buildTemplateFromTag(tag string, fieldType reflect.Type) (core.Template, er
 		return nil, nil
 	}
 
-	kind := fieldType.Kind()
-	for kind == reflect.Ptr {
-		kind = fieldType.Elem().Kind()
+	// Unwrap pointers once, advancing the type on every iteration. The previous
+	// loop read fieldType.Elem() without assigning it, so multi-level pointers
+	// looped forever.
+	baseType := fieldType
+	for i := 0; baseType.Kind() == reflect.Ptr; i++ {
+		if i >= maxPointerUnwraps {
+			return nil, fmt.Errorf("unsupported field type %v for tags: pointer depth exceeds %d", fieldType, maxPointerUnwraps)
+		}
+		baseType = baseType.Elem()
 	}
 
 	switch {
-	case kind == reflect.String:
+	case baseType.Kind() == reflect.String:
 		return buildStringTemplate(result)
-	case isIntKind(kind):
+	case isIntKind(baseType.Kind()):
 		return buildIntTemplate(result)
-	case kind == reflect.Slice || kind == reflect.Array:
-		elemType := fieldType.Elem()
-		return buildSliceTemplate(result, elemType)
-	case kind == reflect.Map:
-		return buildMapTemplate(result, fieldType)
+	case baseType.Kind() == reflect.Slice:
+		return buildSliceTemplate(result, baseType.Elem())
+	case baseType.Kind() == reflect.Array:
+		return nil, fmt.Errorf("unsupported field type %v for tags: arrays are not supported", fieldType)
+	case baseType.Kind() == reflect.Map:
+		return buildMapTemplate(result, baseType)
 	default:
 		return nil, fmt.Errorf("unsupported field type %v for tags", fieldType)
 	}

@@ -105,11 +105,19 @@ func (d *StringDef) UUID() *StringDef {
 // Pattern enforces a regex match. The regex is compiled during the Definition Phase,
 // preventing recompilation during the Execution Phase.
 func (d *StringDef) Pattern(pattern string) *StringDef {
-	// Pre-compile regex at definition time to ensure high performance during validation.
-	re := regexp.MustCompile(pattern)
+	// Pre-compile at definition time. An invalid pattern must not panic; it
+	// produces a rule that fails validation deterministically instead.
+	re, err := regexp.Compile(pattern)
 
 	d.mu.Lock()
 	defer d.mu.Unlock()
+
+	if err != nil {
+		d.modifiers = append(d.modifiers, func(c *chains.StringChain) {
+			c.Pattern(nil)
+		})
+		return d
+	}
 
 	d.modifiers = append(d.modifiers, func(c *chains.StringChain) {
 		c.Pattern(re)
@@ -256,11 +264,19 @@ func (d *IntDef) NotZero() *IntDef {
 // MatchString enforces that the string representation of the integer matches a regex pattern.
 // The pattern is compiled during the Definition Phase for optimal performance.
 func (d *IntDef) MatchString(pattern string) *IntDef {
-	// Pre-compile regex at definition time to ensure high performance during validation.
-	re := regexp.MustCompile(pattern)
+	// Pre-compile at definition time. An invalid pattern must not panic; it
+	// produces a rule that fails validation deterministically instead.
+	re, err := regexp.Compile(pattern)
 
 	d.mu.Lock()
 	defer d.mu.Unlock()
+
+	if err != nil {
+		d.modifiers = append(d.modifiers, func(c *chains.IntChain) {
+			c.MatchString(nil)
+		})
+		return d
+	}
 
 	d.modifiers = append(d.modifiers, func(c *chains.IntChain) {
 		c.MatchString(re)

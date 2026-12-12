@@ -3,6 +3,9 @@
 package skrub
 
 import (
+	"fmt"
+	"reflect"
+
 	"github.com/Emin-ACIKGOZ/go-skrub/internal/pool"
 	"github.com/Emin-ACIKGOZ/go-skrub/pkg/core"
 )
@@ -58,6 +61,14 @@ func ValidateWithConfig(cfg core.Config, rules ...Rule) error {
 
 	// Execute all bound rules
 	for _, rule := range rules {
+		if isNilRule(rule) {
+			err := fmt.Errorf("skrub: nil rule: %w", core.ErrMisuse)
+			if !cfg.AccumulateErrors {
+				return err
+			}
+			ctx.RecordError(&core.FieldError{Reason: err.Error(), Cause: core.ErrMisuse})
+			continue
+		}
 		if err := rule.Validate(ctx); err != nil {
 			if !cfg.AccumulateErrors {
 				return err
@@ -82,4 +93,19 @@ func ValidateWithConfig(cfg core.Config, rules ...Rule) error {
 		return ctx.Errors()
 	}
 	return nil
+}
+
+// isNilRule reports whether rule is nil or a typed nil pointer. Calling a
+// method on a typed nil rule would otherwise panic inside user or library code.
+func isNilRule(rule Rule) bool {
+	if rule == nil {
+		return true
+	}
+	v := reflect.ValueOf(rule)
+	switch v.Kind() {
+	case reflect.Ptr, reflect.Interface, reflect.Map, reflect.Slice, reflect.Func, reflect.Chan:
+		return v.IsNil()
+	default:
+		return false
+	}
 }

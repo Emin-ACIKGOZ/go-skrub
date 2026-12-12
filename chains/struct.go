@@ -99,6 +99,9 @@ func (c *StructChain) runStructValidators(ctx *core.Context) error {
 	}
 	sl := &structLevelImpl{target: c.target, ctx: ctx}
 	for _, fn := range c.structValidators {
+		if fn == nil {
+			continue
+		}
 		if err := fn(sl); err != nil {
 			return err
 		}
@@ -123,6 +126,9 @@ func (sl *structLevelImpl) FieldValue(name string) (any, error) {
 	fv := sl.target.FieldByName(name)
 	if !fv.IsValid() {
 		return nil, fmt.Errorf("skrub: field %q not found", name)
+	}
+	if !fv.CanInterface() {
+		return nil, fmt.Errorf("skrub: field %q is not exported and cannot be read", name)
 	}
 	return fv.Interface(), nil
 }

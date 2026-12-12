@@ -30,6 +30,9 @@ var (
 //	    return NewUserChain(u, name)
 //	})
 func Register[T any](factory func(ptr *T, name string) core.Rule) {
+	if factory == nil {
+		return
+	}
 	registryMu.Lock()
 	defer registryMu.Unlock()
 
@@ -54,6 +57,10 @@ func Register[T any](factory func(ptr *T, name string) core.Rule) {
 func GetChain(target any, name string) (core.Rule, error) {
 	if target == nil {
 		return nil, fmt.Errorf("skrub: GetChain called with nil target for field %q: %w", name, core.ErrMisuse)
+	}
+	rv := reflect.ValueOf(target)
+	if (rv.Kind() == reflect.Ptr || rv.Kind() == reflect.Interface) && rv.IsNil() {
+		return nil, fmt.Errorf("skrub: GetChain called with typed nil target for field %q: %w", name, core.ErrMisuse)
 	}
 
 	typ := reflect.TypeOf(target)
@@ -224,7 +231,10 @@ func ResolveTag(tagName, param string) (core.Template, error) {
 	if !ok {
 		return nil, fmt.Errorf("unknown validation tag %q", tagName)
 	}
-	factory := factoryIface.(TagTemplateFunc)
+	factory, ok := factoryIface.(TagTemplateFunc)
+	if !ok || factory == nil {
+		return nil, fmt.Errorf("invalid factory for validation tag %q: %w", tagName, core.ErrMisuse)
+	}
 	return factory(param)
 }
 

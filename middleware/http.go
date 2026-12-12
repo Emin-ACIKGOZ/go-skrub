@@ -38,6 +38,11 @@ func (h *Hooks) Compose(next ...func(w http.ResponseWriter, r *http.Request, err
 // are executed sequentially, and the handler chain is terminated.
 // If no hooks are configured on failure, Validate falls back to a 400 Bad Request response.
 func (h *Hooks) Validate(validator func(r *http.Request) error, next http.Handler) http.Handler {
+	if validator == nil || next == nil {
+		return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			http.Error(w, "Validation middleware misconfigured", http.StatusInternalServerError)
+		})
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// 1. Execute validation logic.
 		if err := validator(r); err != nil {
