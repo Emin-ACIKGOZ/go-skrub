@@ -73,19 +73,11 @@ func ValidateWithConfig(cfg core.Config, rules ...Rule) error {
 			if !cfg.AccumulateErrors {
 				return err
 			}
-			// In accumulate mode, chains call emitError which calls RecordError
-			// and returns nil. If a non-nil error is returned here, it means
-			// the error was NOT emitted through emitError (e.g., ErrConcurrencyViolation
-			// from Acquire). Wrap and accumulate it.
-			if fe, ok := err.(*core.FieldError); ok {
-				ctx.RecordError(fe)
-			} else {
-				ctx.RecordError(&core.FieldError{
-					Path:   "",
-					Value:  nil,
-					Reason: err.Error(),
-				})
-			}
+			// In accumulate mode, rules either record their own errors and
+			// return nil, or return an error that has not been recorded. Flatten
+			// ValidationErrors and fill any missing path without wrapping the
+			// whole error text as a pathless aggregate.
+			recordRuleError(ctx, err)
 		}
 	}
 
@@ -93,6 +85,31 @@ func ValidateWithConfig(cfg core.Config, rules ...Rule) error {
 		return ctx.Errors()
 	}
 	return nil
+}
+
+// recordRuleError records a rule error in accumulate mode. It flattens
+// ValidationErrors and fills an empty path from the current context so callers
+// receive exactly one entry per failure rather than a pathless aggregate.
+func recordRuleError(ctx *core.Context, err error) {
+	switch e := err.(type) {
+	case *core.FieldError:
+		if e.Path == "" {
+			copied := *e
+			copied.Path = ctx.String()
+			e = &copied
+		}
+		ctx.RecordError(e)
+	case core.ValidationErrors:
+		for _, nested := range e {
+			recordRuleError(ctx, nested)
+		}
+	default:
+		ctx.RecordError(&core.FieldError{
+			Path:   ctx.String(),
+			Reason: err.Error(),
+			Cause:  err,
+		})
+	}
 }
 
 // isNilRule reports whether rule is nil or a typed nil pointer. Calling a

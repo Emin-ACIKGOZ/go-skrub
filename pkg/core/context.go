@@ -116,6 +116,7 @@ func (c *Context) Pop() {
 func (c *Context) Reset() {
 	c.stack = c.stack[:0]
 	c.depth = 0
+	clear(c.errors)
 	c.errors = c.errors[:0]
 	c.cfg = Config{}
 }
@@ -142,9 +143,17 @@ func (c *Context) SetAccumulateErrors(acc bool) {
 	c.cfg.AccumulateErrors = acc
 }
 
-// Errors returns all accumulated field errors as a ValidationErrors collection.
+// Errors returns all accumulated field errors as an immutable snapshot.
+// The slice is copied so a caller that retains the returned errors is not
+// affected when this Context is reset and reused from the pool. The FieldError
+// pointers themselves are never mutated by the context.
 func (c *Context) Errors() ValidationErrors {
-	return ValidationErrors(c.errors)
+	if len(c.errors) == 0 {
+		return nil
+	}
+	snapshot := make(ValidationErrors, len(c.errors))
+	copy(snapshot, c.errors)
+	return snapshot
 }
 
 // SetMaxDepth updates the recursion limit for the current context.

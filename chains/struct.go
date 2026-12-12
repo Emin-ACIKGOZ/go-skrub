@@ -51,9 +51,9 @@ func (c *StructChain) Validate(ctx *core.Context) error {
 	if err := c.runStructValidators(ctx); err != nil {
 		return err
 	}
-	if ctx.IsAccumulating() && ctx.HasErrors() {
-		return ctx.Errors()
-	}
+	// In accumulate mode the errors live in ctx. The top-level Validate entry
+	// point returns ctx.Errors() exactly once; returning them here would cause
+	// the entry point to wrap them in a pathless aggregate duplicate.
 	return nil
 }
 
@@ -65,13 +65,14 @@ func (c *StructChain) validateFields(ctx *core.Context) error {
 		}
 
 		err := f.Rule.Validate(ctx)
+		if err != nil && ctx.IsAccumulating() {
+			// Record while the field name is still on the path stack so a
+			// pathless error receives the correct field path.
+			c.recordFieldError(ctx, err)
+		}
 		ctx.Pop()
 
-		if err != nil {
-			if ctx.IsAccumulating() {
-				c.recordFieldError(ctx, err)
-				continue
-			}
+		if err != nil && !ctx.IsAccumulating() {
 			return err
 		}
 	}
@@ -80,15 +81,7 @@ func (c *StructChain) validateFields(ctx *core.Context) error {
 
 // recordFieldError records a field error in the context for accumulation.
 func (c *StructChain) recordFieldError(ctx *core.Context, err error) {
-	if fe, ok := err.(*core.FieldError); ok {
-		ctx.RecordError(fe)
-	} else {
-		ctx.RecordError(&core.FieldError{
-			Path:   ctx.String(),
-			Value:  nil,
-			Reason: err.Error(),
-		})
-	}
+	recordFieldErrors(ctx, err)
 }
 
 // runStructValidators executes all struct-level validators.
@@ -103,6 +96,10 @@ func (c *StructChain) runStructValidators(ctx *core.Context) error {
 			continue
 		}
 		if err := fn(sl); err != nil {
+			if ctx.IsAccumulating() {
+				recordFieldErrors(ctx, err)
+				continue
+			}
 			return err
 		}
 	}

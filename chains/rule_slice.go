@@ -159,6 +159,10 @@ func (r *SliceRule) validateElement(ctx *core.Context, elem reflect.Value, rules
 		}
 
 		if err := rules[j].Validate(ctx); err != nil {
+			if ctx.IsAccumulating() {
+				recordFieldErrors(ctx, err)
+				continue
+			}
 			return err
 		}
 	}
