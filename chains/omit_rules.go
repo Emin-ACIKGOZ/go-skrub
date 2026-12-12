@@ -79,7 +79,20 @@ func (r *OmitNilRule) isNil() bool {
 		return true
 	}
 	rv := reflect.ValueOf(r.target)
-	return rv.Kind() == reflect.Ptr && rv.IsNil()
+	// Targets are usually addresses of fields, so unwrap the outer pointer(s)
+	// before deciding whether the field value itself is nil.
+	for rv.Kind() == reflect.Ptr || rv.Kind() == reflect.Interface {
+		if rv.IsNil() {
+			return true
+		}
+		rv = rv.Elem()
+	}
+	switch rv.Kind() {
+	case reflect.Map, reflect.Slice, reflect.Func, reflect.Chan:
+		return rv.IsNil()
+	default:
+		return false
+	}
 }
 
 // OmitZeroRule skips validation if the value is zero, with stronger semantics
@@ -142,15 +155,19 @@ func NewIsDefaultRule(inner core.Rule, target any) *IsDefaultRule {
 }
 
 // Validate implements core.Rule. Passes only if the target value is zero.
-func (r *IsDefaultRule) Validate(_ *core.Context) error {
+func (r *IsDefaultRule) Validate(ctx *core.Context) error {
 	if r.inner == nil {
 		return core.ErrMisuse
 	}
 	if r.isZero() {
 		return nil
 	}
+	path := ""
+	if ctx != nil {
+		path = ctx.String()
+	}
 	return &core.FieldError{
-		Path:   "",
+		Path:   path,
 		Value:  r.target,
 		Reason: "value is not default",
 	}

@@ -43,8 +43,14 @@ func (c *IntChain) Validate(ctx *core.Context) error {
 	}
 
 	val, isNil, err := c.resolveTarget()
-	if err != nil || isNil {
+	if err != nil {
 		return err
+	}
+	if isNil {
+		if len(c.validators) == 0 {
+			return nil
+		}
+		return nilValueError(ctx, c.Name)
 	}
 
 	// Push chain name to context stack for proper path tracking.

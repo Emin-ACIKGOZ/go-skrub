@@ -138,6 +138,10 @@ func Parse(tag string) (ParseResult, error) {
 		}
 	}
 
+	if inKeys {
+		return ParseResult{}, errors.New("missing endkeys for keys block")
+	}
+
 	return result, nil
 }
 

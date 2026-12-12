@@ -35,8 +35,14 @@ func (r *StringRule) Validate(ctx *core.Context) error {
 	}
 
 	val, isNil, err := r.resolveTarget()
-	if err != nil || isNil {
+	if err != nil {
 		return err
+	}
+	if isNil {
+		if len(r.config.Validators) == 0 {
+			return nil
+		}
+		return nilValueError(ctx, r.name)
 	}
 
 	if r.name != "" {

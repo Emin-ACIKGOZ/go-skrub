@@ -83,6 +83,19 @@ func resolveValue(target any, depth int) (reflect.Value, bool, error) {
 	return reflect.Value{}, false, core.ErrMisuse
 }
 
+// nilValueError reports a nil target that was expected to hold a value.
+// Callers use it when a nil pointer reaches a rule with active validators;
+// omitempty/omitnil/omitzero wrappers skip before reaching this point.
+func nilValueError(ctx *core.Context, name string) error {
+	path := name
+	if ctx != nil {
+		if p := ctx.String(); p != "" {
+			path = p
+		}
+	}
+	return &core.FieldError{Path: path, Reason: core.ReasonRequired}
+}
+
 func isNilableKind(k reflect.Kind) bool {
 	switch k {
 	case reflect.Ptr, reflect.Interface, reflect.Map, reflect.Slice, reflect.Func, reflect.Chan:

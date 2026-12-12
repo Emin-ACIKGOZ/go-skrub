@@ -211,6 +211,18 @@ func (d *StructDef) Bind(target any) core.Rule {
 	return chains.NewStructChain(val, compiled, structValidators)
 }
 
+// BindE is Bind with construction errors reported directly. Bind represents
+// invalid tags, unsupported types, or malformed keys as a rule that fails when
+// Validate is called; BindE returns that error while still constructing the
+// rule graph.
+func (d *StructDef) BindE(target any) (core.Rule, error) {
+	rule := d.Bind(target)
+	if errRule, ok := rule.(*structErrorRule); ok {
+		return nil, errRule.err
+	}
+	return rule, nil
+}
+
 // resolveBindTarget unwraps the target pointer and validates it's a struct.
 // Returns the unwrapped reflect.Value and an error rule if the target is invalid.
 func resolveBindTarget(target any) (reflect.Value, core.Rule) {
@@ -227,7 +239,9 @@ func resolveBindTarget(target any) (reflect.Value, core.Rule) {
 	}
 	for val.Kind() == reflect.Ptr {
 		if val.IsNil() {
-			return reflect.Value{}, &structNilRule{}
+			return reflect.Value{}, &structErrorRule{
+				err: fmt.Errorf("skrub: StructDef.Bind target is a nil pointer: %w", core.ErrMisuse),
+			}
 		}
 		val = val.Elem()
 	}
@@ -485,21 +499,55 @@ func (m *mapRuleBinding) Validate(ctx *core.Context) error {
 
 // Common tag name constants to satisfy goconst linter.
 const (
-	tagRequired = "required"
-	tagMin      = "min"
-	tagMax      = "max"
-	tagGte      = "gte"
-	tagLte      = "lte"
+	tagRequired      = "required"
+	tagMin           = "min"
+	tagMax           = "max"
+	tagGte           = "gte"
+	tagLte           = "lte"
+	tagEq            = "eq"
+	tagNe            = "ne"
+	tagGt            = "gt"
+	tagLt            = "lt"
+	tagStructOnly    = "structonly"
+	tagNoStructLevel = "nostructlevel"
 )
 
 func isIntKind(kind reflect.Kind) bool {
 	switch kind {
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
-		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
 		return true
 	default:
 		return false
 	}
+}
+
+var (
+	maxIntValue = int(^uint(0) >> 1)
+	minIntValue = -maxIntValue - 1
+)
+
+// exclusiveBoundParam validates the parameter of gt/lt and returns the
+// inclusive bound to use with Min/Max.
+func exclusiveBoundParam(name, param string, gt bool) (int, error) {
+	n, err := strconv.Atoi(param)
+	if err != nil {
+		return 0, fmt.Errorf("invalid %s parameter %q: %w", name, param, err)
+	}
+	if gt {
+		if n == maxIntValue {
+			return 0, fmt.Errorf("invalid %s parameter %q: overflow", name, param)
+		}
+		return n + 1, nil
+	}
+	if n == minIntValue {
+		return 0, fmt.Errorf("invalid %s parameter %q: underflow", name, param)
+	}
+	return n - 1, nil
+}
+
+func unsupportedStructuralTag(name string) error {
+	return fmt.Errorf("validation tag %q is not supported: nested struct traversal is not implemented", name)
 }
 
 // buildStringTemplate builds a Template from parsed tags, handling OR groups
@@ -590,7 +638,7 @@ func buildSliceTemplate(result tagparser.ParseResult, elemType reflect.Type) (co
 		}
 	}
 
-	return def, nil
+	return wrapControlTags(def, beforeDive)
 }
 
 // reconstructTagString rebuilds a tag string from parsed tags.
@@ -785,6 +833,24 @@ func applyStringTag(def *StringDef, name, param string) error {
 			return fmt.Errorf("invalid lte parameter %q: %w", param, err)
 		}
 		def.Max(n)
+	case tagGt:
+		n, err := exclusiveBoundParam(name, param, true)
+		if err != nil {
+			return err
+		}
+		def.Min(n)
+	case tagLt:
+		n, err := exclusiveBoundParam(name, param, false)
+		if err != nil {
+			return err
+		}
+		def.Max(n)
+	case tagEq:
+		def.Equal(param)
+	case tagNe:
+		def.NotEqual(param)
+	case tagStructOnly, tagNoStructLevel:
+		return unsupportedStructuralTag(name)
 	default:
 		return fmt.Errorf("unknown validation tag %q for string field", name)
 	}
@@ -796,25 +862,56 @@ func applyIntTag(def *IntDef, name, param string) error {
 	case tagRequired:
 		def.NotZero()
 	case tagMin, tagGte:
-		n, err := strconv.Atoi(param)
-		if err != nil {
-			return fmt.Errorf("invalid %s parameter %q: %w", name, param, err)
-		}
-		def.Min(n)
+		return applyIntBound(def, name, param, true)
 	case tagMax, tagLte:
-		n, err := strconv.Atoi(param)
-		if err != nil {
-			return fmt.Errorf("invalid %s parameter %q: %w", name, param, err)
-		}
-		def.Max(n)
-	case "eq":
-		n, err := strconv.Atoi(param)
-		if err != nil {
-			return fmt.Errorf("invalid eq parameter %q: %w", param, err)
-		}
-		def.Min(n).Max(n)
+		return applyIntBound(def, name, param, false)
+	case tagEq, tagNe:
+		return applyIntEquality(def, name, param)
+	case tagGt, tagLt:
+		return applyIntExclusive(def, name, param)
+	case tagStructOnly, tagNoStructLevel:
+		return unsupportedStructuralTag(name)
 	default:
 		return fmt.Errorf("unknown validation tag %q for integer field", name)
+	}
+	return nil
+}
+
+func applyIntBound(def *IntDef, name, param string, isMin bool) error {
+	n, err := strconv.Atoi(param)
+	if err != nil {
+		return fmt.Errorf("invalid %s parameter %q: %w", name, param, err)
+	}
+	if isMin {
+		def.Min(n)
+	} else {
+		def.Max(n)
+	}
+	return nil
+}
+
+func applyIntEquality(def *IntDef, name, param string) error {
+	n, err := strconv.Atoi(param)
+	if err != nil {
+		return fmt.Errorf("invalid %s parameter %q: %w", name, param, err)
+	}
+	if name == tagEq {
+		def.Equal(n)
+	} else {
+		def.NotEqual(n)
+	}
+	return nil
+}
+
+func applyIntExclusive(def *IntDef, name, param string) error {
+	n, err := exclusiveBoundParam(name, param, name == tagGt)
+	if err != nil {
+		return err
+	}
+	if name == tagGt {
+		def.Min(n)
+	} else {
+		def.Max(n)
 	}
 	return nil
 }
@@ -840,11 +937,6 @@ func applySliceTag(def *SliceDef, name, param string) error {
 	}
 	return nil
 }
-
-// structNilRule is a no-op rule returned when binding to a nil pointer.
-type structNilRule struct{}
-
-func (r *structNilRule) Validate(_ *core.Context) error { return nil }
 
 // structErrorRule is a rule that always returns the given error.
 type structErrorRule struct {

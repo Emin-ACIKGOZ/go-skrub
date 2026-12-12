@@ -61,15 +61,21 @@ func (r *SliceRule) SetTarget(target any) {
 }
 
 // Validate executes all slice-level validators and recursively validates
-// each element. It is goroutine-safe: per-call flyweight allocation.
+// each element. It is goroutine-safe: each call uses its own flyweight cache.
 func (r *SliceRule) Validate(ctx *core.Context) error {
 	if ctx == nil {
 		ctx = core.NewContext(core.Config{})
 	}
 
 	val, isNil, err := r.resolveTarget()
-	if err != nil || isNil {
+	if err != nil {
 		return err
+	}
+	if isNil {
+		if len(r.config.Validators) == 0 {
+			return nil
+		}
+		return nilValueError(ctx, r.name)
 	}
 
 	for _, fn := range r.config.Validators {
