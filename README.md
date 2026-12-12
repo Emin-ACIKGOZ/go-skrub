@@ -20,6 +20,8 @@
 
 ## Installation
 
+Requires Go 1.26.12 or newer.
+
 ```bash
 go get github.com/Emin-ACIKGOZ/go-skrub
 ```
@@ -188,7 +190,7 @@ skrub.String(adapters.UUID(uuidObj), "id").UUID()
 - **Stateful Chains** (from `skrub.String()`, `chains.NewStringChain()`): CAS-guarded, concurrent access returns `ErrConcurrencyViolation`
 - All Rules are pooled for minimal allocation
 
-## Benchmarks (i5-1135G7, go1.26)
+## Benchmarks (i5-1135G7, go1.26.3)
 
 Defaults are goroutine-safe. A `BindCAS()` fast path is available for single-goroutine use.
 
