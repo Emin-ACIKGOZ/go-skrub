@@ -67,7 +67,7 @@ func DefSlice() *defs.SliceDef {
 //	    Field("Name", skrub.DefString().NotEmpty()).
 //	    Field("Age", skrub.DefInt().Min(18)).
 //	    Bind(&user)
-//	skrub.Validate(&user, rule)
+//	skrub.Validate(rule)
 func DefStruct() *defs.StructDef {
 	return defs.NewStructDef()
 }

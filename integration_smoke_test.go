@@ -40,7 +40,7 @@ func TestIntegrationSmoke(t *testing.T) {
 	// Test 1: Short-circuit mode, valid input
 	t.Run("ShortCircuit_Valid", func(t *testing.T) {
 		rule := buildRule(&validPair)
-		err := skrub.Validate(&validPair, rule)
+		err := skrub.Validate(rule)
 		if err != nil {
 			t.Errorf("expected pass, got: %v", err)
 		}
@@ -49,7 +49,7 @@ func TestIntegrationSmoke(t *testing.T) {
 	// Test 2: Short-circuit mode, mismatch
 	t.Run("ShortCircuit_Mismatch", func(t *testing.T) {
 		rule := buildRule(&mismatchPair)
-		err := skrub.Validate(&mismatchPair, rule)
+		err := skrub.Validate(rule)
 		if err == nil {
 			t.Fatal("expected error for mismatch")
 		}
@@ -80,7 +80,7 @@ func TestIntegrationSmoke(t *testing.T) {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
-				err := skrub.Validate(&validPair, rule)
+				err := skrub.Validate(rule)
 				if err != nil {
 					t.Errorf("concurrent: expected pass, got: %v", err)
 				}

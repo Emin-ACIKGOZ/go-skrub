@@ -12,6 +12,9 @@ the unreleased modernization branch.
 ### Changed
 
 - Require Go 1.26.12 (module `go` directive and CI toolchain).
+- **API:** `Validate` no longer takes an unused target parameter. Rules carry
+  their bound targets (`Validate(rule)` instead of `Validate(target, rule)`).
+  This is an intentional pre-1.0 API change.
 - Migrate the lint configuration to golangci-lint v2 and pin a compatible action.
 - Return an immutable snapshot from `core.Context.Errors`.
 

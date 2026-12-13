@@ -39,7 +39,7 @@ type User struct {
 user := User{Name: "Alice", Email: "alice@example.com", Age: 25, Tags: []string{"go"}}
 
 rule := skrub.DefStruct().UseTags().Bind(&user)
-err := skrub.Validate(&user, rule)
+err := skrub.Validate(rule)
 ```
 
 ## Quick Start (Programmatic)
@@ -53,7 +53,7 @@ type User struct {
 
 user := User{Name: "Alice", Email: "alice@example.com", Age: 25}
 
-err := skrub.Validate(&user,
+err := skrub.Validate(
     skrub.DefString().Min(3).Max(50).BindStateless(&user.Name, "name"),
     skrub.DefString().Email().BindStateless(&user.Email, "email"),
     skrub.DefInt().Min(18).BindStateless(&user.Age, "age"),

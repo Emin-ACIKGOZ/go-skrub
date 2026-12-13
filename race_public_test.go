@@ -29,7 +29,7 @@ func TestPublicDefSliceRuleConcurrentReuse(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			for j := 0; j < iterations; j++ {
-				if err := skrub.Validate(&data, rule); err != nil {
+				if err := skrub.Validate(rule); err != nil {
 					t.Errorf("unexpected validation error: %v", err)
 					return
 				}
@@ -60,7 +60,7 @@ func TestPublicTaggedStructSliceConcurrentReuse(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			for j := 0; j < iterations; j++ {
-				if err := skrub.Validate(&p, rule); err != nil {
+				if err := skrub.Validate(rule); err != nil {
 					t.Errorf("unexpected validation error: %v", err)
 					return
 				}
@@ -87,7 +87,7 @@ func TestPublicSliceRuleConcurrentInvalidElementPath(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			for j := 0; j < iterations; j++ {
-				err := skrub.Validate(&data, rule)
+				err := skrub.Validate(rule)
 				fe, ok := err.(*core.FieldError)
 				if !ok {
 					t.Errorf("expected *FieldError, got %T: %v", err, err)
@@ -117,7 +117,7 @@ func TestPublicMatrixRuleConcurrentReuse(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			for j := 0; j < iterations; j++ {
-				if err := skrub.Validate(&matrix, rule); err != nil {
+				if err := skrub.Validate(rule); err != nil {
 					t.Errorf("unexpected validation error: %v", err)
 					return
 				}

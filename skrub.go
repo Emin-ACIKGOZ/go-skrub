@@ -29,10 +29,11 @@ var (
 	})
 )
 
-// Validate executes a list of validation rules against a target value using default configuration.
+// Validate executes a list of bound validation rules using default configuration.
+// Each rule carries its own target; there is no separate target argument.
 //
 // Defaults: MaxDepth is 100, and recursion warnings are disabled.
-func Validate(_ any, rules ...Rule) error {
+func Validate(rules ...Rule) error {
 	return ValidateWithConfig(core.Config{}, rules...)
 }
 

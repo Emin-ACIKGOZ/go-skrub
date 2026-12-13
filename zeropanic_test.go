@@ -29,7 +29,7 @@ func mustNotPanic(t *testing.T, name string, fn func()) {
 
 func TestZeroPanicNilRule(t *testing.T) {
 	mustNotPanic(t, "nil rule", func() {
-		err := skrub.Validate(nil, nil)
+		err := skrub.Validate(nil)
 		if err == nil || !errors.Is(err, core.ErrMisuse) {
 			t.Errorf("nil rule: want ErrMisuse, got %v", err)
 		}
@@ -37,7 +37,7 @@ func TestZeroPanicNilRule(t *testing.T) {
 
 	var typedNil *chains.StringRule
 	mustNotPanic(t, "typed nil rule", func() {
-		err := skrub.Validate(nil, typedNil)
+		err := skrub.Validate(typedNil)
 		if err == nil || !errors.Is(err, core.ErrMisuse) {
 			t.Errorf("typed nil rule: want ErrMisuse, got %v", err)
 		}

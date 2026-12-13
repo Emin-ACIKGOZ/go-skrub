@@ -21,8 +21,12 @@ type User struct {
     Age   int    `validate:"min=18"`
 }
 rule := skrub.DefStruct().UseTags().Bind(&user)
-err := skrub.Validate(&user, rule)
+err := skrub.Validate(rule)
 ```
+
+`Validate` takes only bound rules; the target is carried by `Bind`. This is an
+intentional pre-1.0 change from the earlier `Validate(target, rules...)`
+signature.
 
 Most structs with basic tags work immediately. See below for behavioral differences.
 
