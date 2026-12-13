@@ -4,21 +4,25 @@
 
 Please do **not** open a public issue or pull request for a security problem.
 
-GitHub private vulnerability reporting is the preferred channel
-(**Security → Advisories → Report a vulnerability**). **Verified status on
-2026-12-14: private vulnerability reporting is disabled for this repository.**
-Enabling it is an owner action and a release blocker; it must also be monitored.
+GitHub private vulnerability reporting is the **only intended reporting
+channel, once enabled**. No security email address is published, because none
+has been provided; do not treat an invented address as valid.
 
-Until it is enabled, do not disclose details publicly. Contact the maintainer
-through the repository owner profile and ask for a private channel before
-sharing details. No email address is published here because none has been
-provided; do not treat an invented address as valid.
+**Verified status on 2026-12-14: private vulnerability reporting is disabled
+for this repository.** Enabling it and confirming that it is monitored is an
+owner action and a release blocker.
 
-Include:
+When enabled:
 
-- A clear description of the issue
-- Steps to reproduce, if applicable
-- Potential impact and affected versions
+1. Use **Security → Advisories → Report a vulnerability**.
+2. Repository administrators/owner are notified when they watch the repository
+   for **Security alerts** (or **All Activity**) and have email notifications
+   enabled for watched repositories.
+3. Include a clear description, reproduction steps, potential impact, and
+   affected versions.
+
+Until it is enabled, do not disclose details publicly. The release checklist in
+`RELEASE.md` blocks the release on this setting.
 
 ## Supported Versions
 
@@ -29,8 +33,7 @@ Include:
 | Older releases | No | — |
 
 Until the `v0.1.0` tag exists, only the `main` branch is supported. The `0.1.x`
-row describes the prepared first release, not an already-published version. Each release
-must state its supported Go version here and in `go.mod`.
+row describes the prepared first release, not an already-published version.
 
 ## Scope
 

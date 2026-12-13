@@ -26,13 +26,21 @@ limited (see `MIGRATION_GUIDE.md`).
 ## Administrative preconditions (owner actions)
 
 - [ ] **Enable GitHub private vulnerability reporting** and confirm it is
-  monitored. Verified **disabled** on 2026-12-14 via the GitHub API; this
-  repository has no tag/release yet, so the release checklist blocks on it.
-- [ ] **Protect `main`** with the five required checks
-  (`lint`, `test`, `race`, `parity`, `vuln`). Verified **unprotected** on
-  2026-12-14; see `.github/BRANCH_PROTECTION.md`.
+  monitored (watch **Security alerts** or **All Activity** with email
+  notifications). Verified **disabled** on 2026-12-14 via the GitHub API; this
+  blocks the release. No email contact is published.
+- [ ] **Create a repository ruleset for `main`** with the five separate checks
+  (`lint`, `test`, `race`, `parity`, `vuln`), require a pull request, require
+  status checks to pass, require up-to-date branches and conversation
+  resolution, block force pushes/deletions, and do not allow bypass. Do **not**
+  require an approving review (single maintainer; GitHub disallows
+  self-approval). Verified **unprotected** on 2026-12-14; see
+  `.github/BRANCH_PROTECTION.md`.
+- [ ] Re-verify private reporting and the `main` ruleset immediately before
+  releasing.
 - [ ] Merge the reviewed branch via a pull request.
-- [ ] Create an annotated `v0.1.0` tag and publish the release.
+- [ ] Create an **annotated** `v0.1.0` tag, push it (`git push origin v0.1.0`),
+  and publish a GitHub release whose notes come from `CHANGELOG.md`.
 - [ ] Verify the Go module proxy serves `v0.1.0`.
 
 ## Known limitations in 0.1.0
