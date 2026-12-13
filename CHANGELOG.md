@@ -23,6 +23,9 @@ the unreleased modernization branch.
 - Remove shared mutable flyweight state from `chains.SliceRule`; concurrent
   reuse of a bound slice rule is now race-free.
 - Reject nil rules and typed-nil rules with `ErrMisuse` instead of panicking.
+- Align `omitempty`, `omitzero`, and `isdefault` pointer/collection semantics
+  with validator v10.30.1: a non-nil pointer to zero is present for `omitempty`
+  but zero for `omitzero`.
 - Invalid regexes fail validation deterministically instead of panicking;
   non-pointer binding, unexported field access, nil callbacks/templates, and
   misconfigured middleware return errors.
