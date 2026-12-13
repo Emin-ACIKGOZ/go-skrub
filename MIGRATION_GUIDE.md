@@ -84,6 +84,7 @@ These go-validator features work differently or are not yet implemented:
 | `omitzero` | ✅ | Implemented (stronger than omitempty for slices/maps) |
 | Alias expansion | ✅ | `RegisterAlias()` with recursive expansion |
 | `RegisterTagNameFunc` | ✅ | `StructDef.SetTagNameFunc()` |
+| Custom tags (`RegisterTagValidator`) | ✅ (limited) | String/int/slice fields, or slice/map element/key sections after `dive`/`keys`; no OR/mixed tags or bare map tags; unsupported combinations fail closed |
 | Map rules override | ✅ | `StructDef.SetRulesOverride()` |
 | Cross-field tags (`eqfield`, `required_if`) | ❌ | Cannot be expressed via tags yet; use `StructDef.ValidateWith()` |
 | Conditional tags (`required_with`, `excluded_if`) | ❌ | Same — use struct-level callbacks |

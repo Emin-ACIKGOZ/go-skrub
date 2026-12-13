@@ -161,6 +161,14 @@ skrub.RegisterTagValidator("hexcolor", func(param string) (core.Template, error)
 })
 ```
 
+Custom tag support is intentionally limited. A custom tag is consulted on
+string, int, and slice fields when it is the only tag for that field; it can also
+be used in slice/map element or key sections after the built-in
+`dive`/`keys`/`endkeys` structure. It cannot replace structural tags, OR groups,
+or comma-separated mixed tags, and a bare custom tag on a map field is rejected
+(use `dive,keys,...,endkeys` for map keys/values). Unsupported combinations fail
+at construction; use a built-in tag or `StructDef.ValidateWith` instead.
+
 ## Aliases
 
 ```go
