@@ -56,6 +56,9 @@ var (
 	_ core.Rule = (*chains.SliceRule)(nil)
 )
 
+// SliceRule is used as a rebindable flyweight inside parent slice caches.
+var _ core.Rebindable = (*chains.SliceRule)(nil)
+
 // --- Struct Chain Verification ---
 
 var (

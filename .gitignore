@@ -1,1 +1,9 @@
-bench_results.txt
+# Generated build/test artifacts must not be committed.
+*.test
+*.prof
+coverage.out
+coverage.html
+
+# Local tool and editor state
+.idea/
+.vscode/

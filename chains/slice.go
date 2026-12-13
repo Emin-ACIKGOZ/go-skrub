@@ -3,6 +3,7 @@
 package chains
 
 import (
+	"fmt"
 	"reflect"
 
 	safeReflect "github.com/Emin-ACIKGOZ/go-skrub/internal/skrubreflect"
@@ -34,6 +35,8 @@ func NewSliceChain(target any, name string) *SliceChain {
 
 // Validate executes all length validators on the bound slice and recursively validates
 // each element. It utilizes the mutable context stack to avoid allocations during traversal.
+//
+//nolint:cyclop // Guard, path push/pop, and accumulation flow are intentionally explicit.
 func (c *SliceChain) Validate(ctx *core.Context) error {
 	if err := c.Acquire(); err != nil {
 		return err
@@ -46,8 +49,14 @@ func (c *SliceChain) Validate(ctx *core.Context) error {
 	}
 
 	val, isNil, err := c.resolveTarget()
-	if err != nil || isNil {
+	if err != nil {
 		return err
+	}
+	if isNil {
+		if len(c.validators) == 0 {
+			return nil
+		}
+		return nilValueError(ctx, c.Name)
 	}
 
 	// 1. Execute slice-level validators BEFORE pushing name to stack.
@@ -76,7 +85,7 @@ func (c *SliceChain) resolveTarget() (reflect.Value, bool, error) {
 	val := reflect.ValueOf(c.target)
 
 	// Reliably unwrap pointers/interfaces and handle untyped nil.
-	for val.Kind() == reflect.Ptr || val.Kind() == reflect.Interface {
+	for val.Kind() == reflect.Pointer || val.Kind() == reflect.Interface {
 		if val.IsNil() {
 			return reflect.Value{}, true, nil // Allow nil pointers/interfaces to skip validation.
 		}
@@ -135,6 +144,9 @@ func (c *SliceChain) executeElementRules(ctx *core.Context, elementValue reflect
 	bindTarget := safeReflect.ResolveValue(elementValue)
 
 	for j, tmpl := range c.elementTemplates {
+		if isNilRuleInterface(tmpl) {
+			return fmt.Errorf("skrub: nil element template: %w", core.ErrMisuse)
+		}
 		if c.flyweights[j] == nil {
 			// First iteration ever: Initialize the Flyweight.
 			c.flyweights[j] = tmpl.Bind(bindTarget, "")
@@ -157,7 +169,7 @@ func (c *SliceChain) executeElementRules(ctx *core.Context, elementValue reflect
 }
 
 func (c *SliceChain) shouldSkipElement(v reflect.Value) bool {
-	if v.Kind() == reflect.Ptr && v.IsNil() {
+	if v.Kind() == reflect.Pointer && v.IsNil() {
 		return true
 	}
 	return false

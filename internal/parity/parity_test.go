@@ -36,8 +36,7 @@ func TestEmailParity(t *testing.T) {
 			gvErr := v.Var(tc.email, "email")
 			gvValid := gvErr == nil
 
-			skErr := skrub.Validate(&struct{}{},
-				skrub.DefString().Email().Bind(&tc.email, "email"))
+			skErr := skrub.Validate(skrub.DefString().Email().Bind(&tc.email, "email"))
 			skValid := skErr == nil
 
 			if gvValid != skValid {
@@ -68,8 +67,7 @@ func TestURLEquality(t *testing.T) {
 			gvErr := v.Var(tc.url, "url")
 			gvValid := gvErr == nil
 
-			skErr := skrub.Validate(&struct{}{},
-				skrub.DefString().URL().Bind(&tc.url, "url"))
+			skErr := skrub.Validate(skrub.DefString().URL().Bind(&tc.url, "url"))
 			skValid := skErr == nil
 
 			if gvValid != tc.gvValid {
@@ -114,8 +112,7 @@ func TestIntMinParity(t *testing.T) {
 	gvErr := v.Var(val, "min=3")
 	gvValid := gvErr == nil
 
-	skErr := skrub.Validate(&struct{}{},
-		skrub.DefInt().Min(3).Bind(&val, "val"))
+	skErr := skrub.Validate(skrub.DefInt().Min(3).Bind(&val, "val"))
 	skValid := skErr == nil
 
 	if gvValid != skValid {

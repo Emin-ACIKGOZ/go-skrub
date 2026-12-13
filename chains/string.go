@@ -204,6 +204,8 @@ func (c *StringChain) NotEmpty() *StringChain {
 // Validate executes all registered validators against the bound target.
 // It returns the first encountered validation error or nil if validation succeeds.
 // Concurrency violations and misuse are returned as explicit errors.
+//
+//nolint:cyclop // Guard, path push/pop, and accumulation flow are intentionally explicit.
 func (c *StringChain) Validate(ctx *core.Context) error {
 	if err := c.Acquire(); err != nil {
 		return err
@@ -216,8 +218,14 @@ func (c *StringChain) Validate(ctx *core.Context) error {
 	}
 
 	val, isNil, err := c.resolveTarget()
-	if err != nil || isNil {
+	if err != nil {
 		return err
+	}
+	if isNil {
+		if len(c.validators) == 0 {
+			return nil
+		}
+		return nilValueError(ctx, c.Name)
 	}
 
 	// Push chain name to context stack for proper path tracking.
@@ -239,29 +247,7 @@ func (c *StringChain) Validate(ctx *core.Context) error {
 }
 
 func (c *StringChain) resolveTarget() (string, bool, error) {
-	switch t := c.target.(type) {
-	case *string:
-		if t == nil {
-			return "", true, nil
-		}
-		return *t, false, nil
-	case core.Valuer:
-		unwrapped := t.Unwrap()
-		if s, ok := unwrapped.(string); ok {
-			return s, false, nil
-		}
-		return "", false, core.ErrMisuse
-	default:
-		// Reflection-based fallback: handle *T where T implements core.Valuer
-		val, isNil, err := resolveValuerIndirect(c.target)
-		if err != nil || isNil {
-			return "", isNil, err
-		}
-		if s, ok := val.(string); ok {
-			return s, false, nil
-		}
-		return "", false, core.ErrMisuse
-	}
+	return resolveStringTarget(c.target)
 }
 
 // CompileStringConfig applies the given modifiers to a temporary StringChain

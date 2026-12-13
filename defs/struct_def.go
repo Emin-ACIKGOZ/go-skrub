@@ -26,10 +26,24 @@ func RegisterAlias(alias, expansion string) {
 
 // expandAliases expands any alias references in a tag string by recursively
 // replacing alias names with their expansions. Matches go-validator's alias
-// behavior where aliases are expanded before tag parsing.
-const expandSplitLimit = 2
+// behavior where aliases are expanded before tag parsing. Cycles and excessive
+// depth return an error instead of exhausting the goroutine stack.
+const (
+	expandSplitLimit   = 2
+	maxAliasDepth      = 64
+	maxPointerUnwraps  = 32
+	maxAliasExpansions = 1024
+)
 
-func expandAliases(tag string) string {
+func expandAliases(tag string) (string, error) {
+	budget := maxAliasExpansions
+	return expandAliasesRec(tag, make(map[string]struct{}), 0, &budget)
+}
+
+func expandAliasesRec(tag string, seen map[string]struct{}, depth int, budget *int) (string, error) {
+	if depth > maxAliasDepth {
+		return "", errors.New("skrub: alias expansion depth exceeded")
+	}
 	parts := strings.Split(tag, ",")
 	expanded := make([]string, 0, len(parts))
 	for _, part := range parts {
@@ -39,7 +53,11 @@ func expandAliases(tag string) string {
 		}
 		// Check if the entire part is an alias (no param)
 		if expansion, ok := tagAliases.Load(part); ok {
-			expanded = append(expanded, expandAliases(expansion.(string)))
+			next, err := expandAlias(part, expansion.(string), seen, depth, budget)
+			if err != nil {
+				return "", err
+			}
+			expanded = append(expanded, next)
 			continue
 		}
 		// Check for aliases in OR branches
@@ -48,25 +66,46 @@ func expandAliases(tag string) string {
 			orPart = strings.TrimSpace(orPart)
 			name := strings.SplitN(orPart, "=", expandSplitLimit)[0]
 			if expansion, ok := tagAliases.Load(name); ok {
+				next, err := expandAlias(name, expansion.(string), seen, depth, budget)
+				if err != nil {
+					return "", err
+				}
 				// Extract param if present
 				vals := strings.SplitN(orPart, "=", expandSplitLimit)
-				expandedOr := expandAliases(expansion.(string))
 				if len(vals) > 1 {
 					// Append param to the last tag in the expansion
-					expandedOr = expandedOr + "=" + vals[1]
+					next = next + "=" + vals[1]
 				}
-				orParts[i] = expandedOr
+				orParts[i] = next
 			}
 		}
 		expanded = append(expanded, strings.Join(orParts, "|"))
 	}
-	return strings.Join(expanded, ",")
+	return strings.Join(expanded, ","), nil
+}
+
+func expandAlias(name, expansion string, seen map[string]struct{}, depth int, budget *int) (string, error) {
+	if _, ok := seen[name]; ok {
+		return "", fmt.Errorf("skrub: alias cycle detected at %q", name)
+	}
+	if *budget <= 0 {
+		return "", errors.New("skrub: alias expansion budget exceeded")
+	}
+	*budget--
+	seen[name] = struct{}{}
+	defer delete(seen, name)
+	return expandAliasesRec(expansion, seen, depth+1, budget)
 }
 
 // StructDef defines validation rules for a struct type.
 // Use StructDef.Field() to register per-field validators explicitly, or
 // StructDef.UseTags() to discover validators from struct field tags.
 // StructDef.ValidateWith() adds cross-field struct-level validation.
+//
+// Configuration is setup-then-use: configure a StructDef before binding it and
+// do not modify it concurrently with Bind or validation. Definition objects are
+// not safe for concurrent modification. Rules produced by Bind retain only the
+// concurrency guarantees of the rules and callbacks they contain.
 type StructDef struct {
 	mu               sync.Mutex
 	fields           []fieldRegistration
@@ -118,11 +157,23 @@ func (d *StructDef) SetTagNameFunc(fn func(reflect.StructField) string) *StructD
 
 // SetRulesOverride sets per-field tag overrides, matching go-validator's
 // RegisterStructValidationMapRules. Keys are field names, values are tag strings.
+// The map is copied; the caller may mutate or reuse its map afterwards.
 func (d *StructDef) SetRulesOverride(rules map[string]string) *StructDef {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.rulesOverride = rules
+	d.rulesOverride = cloneStringMap(rules)
 	return d
+}
+
+func cloneStringMap(in map[string]string) map[string]string {
+	if in == nil {
+		return nil
+	}
+	out := make(map[string]string, len(in))
+	for k, v := range in {
+		out[k] = v
+	}
+	return out
 }
 
 // Field registers a field validator by name. The name must match a struct
@@ -183,19 +234,55 @@ func (d *StructDef) Bind(target any) core.Rule {
 	return chains.NewStructChain(val, compiled, structValidators)
 }
 
+// BindE is Bind with construction errors reported directly. On error it returns
+// (nil, err); Bind instead returns a rule that fails when Validate is called.
+func (d *StructDef) BindE(target any) (core.Rule, error) {
+	d.mu.Lock()
+	for _, fn := range d.structValidators {
+		if fn == nil {
+			d.mu.Unlock()
+			return nil, fmt.Errorf("skrub: nil struct-level validator: %w", core.ErrMisuse)
+		}
+	}
+	d.mu.Unlock()
+
+	rule := d.Bind(target)
+	if errRule, ok := rule.(*structErrorRule); ok {
+		return nil, errRule.err
+	}
+	return rule, nil
+}
+
 // resolveBindTarget unwraps the target pointer and validates it's a struct.
 // Returns the unwrapped reflect.Value and an error rule if the target is invalid.
 func resolveBindTarget(target any) (reflect.Value, core.Rule) {
+	if target == nil {
+		return reflect.Value{}, &structErrorRule{
+			err: fmt.Errorf("skrub: StructDef.Bind target must be a struct pointer: %w", core.ErrMisuse),
+		}
+	}
 	val := reflect.ValueOf(target)
-	for val.Kind() == reflect.Ptr {
+	if val.Kind() != reflect.Pointer {
+		return reflect.Value{}, &structErrorRule{
+			err: fmt.Errorf("skrub: StructDef.Bind target must be a struct pointer, got %T: %w", target, core.ErrMisuse),
+		}
+	}
+	for val.Kind() == reflect.Pointer {
 		if val.IsNil() {
-			return reflect.Value{}, &structNilRule{}
+			return reflect.Value{}, &structErrorRule{
+				err: fmt.Errorf("skrub: StructDef.Bind target is a nil pointer: %w", core.ErrMisuse),
+			}
 		}
 		val = val.Elem()
 	}
 	if val.Kind() != reflect.Struct {
 		return reflect.Value{}, &structErrorRule{
-			err: fmt.Errorf("skrub: StructDef.Bind target must be a struct pointer, got %T", target),
+			err: fmt.Errorf("skrub: StructDef.Bind target must be a struct pointer, got %T: %w", target, core.ErrMisuse),
+		}
+	}
+	if !val.CanAddr() {
+		return reflect.Value{}, &structErrorRule{
+			err: fmt.Errorf("skrub: StructDef.Bind target is not addressable: %w", core.ErrMisuse),
 		}
 	}
 	return val, nil
@@ -213,11 +300,12 @@ func getFieldCache(target any, t reflect.Type) *structFieldCacheData {
 	return cacheIface.(*structFieldCacheData)
 }
 
-// compiledError checks if a compiled field list contains an error rule.
+// compiledError returns the first construction-error rule in a compiled field
+// list. Scanning every entry matters because error rules are not always first.
 func compiledError(compiled []chains.StructFieldRule) core.Rule {
-	if len(compiled) > 0 {
-		if _, ok := compiled[0].Rule.(*structErrorRule); ok {
-			return compiled[0].Rule
+	for _, cf := range compiled {
+		if _, ok := cf.Rule.(*structErrorRule); ok {
+			return cf.Rule
 		}
 	}
 	return nil
@@ -230,6 +318,11 @@ func bindExplicitFields(fields []fieldRegistration, fc *structFieldCacheData, va
 	compiled := make([]chains.StructFieldRule, 0, len(fields))
 
 	for _, f := range fields {
+		if isNilTemplate(f.Template) {
+			return []chains.StructFieldRule{{
+				Rule: &structErrorRule{err: fmt.Errorf("skrub: field %q has a nil template: %w", f.Name, core.ErrMisuse)},
+			}}, used
+		}
 		idx, ok := fc.names[f.Name]
 		if !ok {
 			return []chains.StructFieldRule{{
@@ -313,7 +406,10 @@ func bindTaggedFields(fc *structFieldCacheData, val reflect.Value, tagName strin
 //
 //nolint:cyclop // Type dispatch with string/int/slice/map is inherently branching
 func buildTemplateFromTag(tag string, fieldType reflect.Type) (core.Template, error) {
-	tag = expandAliases(tag)
+	tag, err := expandAliases(tag)
+	if err != nil {
+		return nil, err
+	}
 	result, err := tagparser.Parse(tag)
 	if err != nil {
 		return nil, err
@@ -322,125 +418,149 @@ func buildTemplateFromTag(tag string, fieldType reflect.Type) (core.Template, er
 		return nil, nil
 	}
 
-	kind := fieldType.Kind()
-	for kind == reflect.Ptr {
-		kind = fieldType.Elem().Kind()
+	// Unwrap pointers once, advancing the type on every iteration. The previous
+	// loop read fieldType.Elem() without assigning it, so multi-level pointers
+	// looped forever.
+	baseType := fieldType
+	for i := 0; baseType.Kind() == reflect.Pointer; i++ {
+		if i >= maxPointerUnwraps {
+			return nil, fmt.Errorf("unsupported field type %v for tags: pointer depth exceeds %d", fieldType, maxPointerUnwraps)
+		}
+		baseType = baseType.Elem()
 	}
 
+	tpl, err := buildTypedTemplate(result, fieldType, baseType)
+	if err == nil {
+		return tpl, nil
+	}
+	// A tag not handled by the built-in type dispatch may be a user-registered
+	// tag. Only a single non-structural tag is supported, so mixed built-in and
+	// custom tags still fail closed.
+	if errors.Is(err, errUnknownTag) {
+		if custom, ok, customErr := resolveCustomTag(result); customErr != nil {
+			return nil, customErr
+		} else if ok {
+			return custom, nil
+		}
+	}
+	return nil, err
+}
+
+func buildTypedTemplate(result tagparser.ParseResult, fieldType, baseType reflect.Type) (core.Template, error) {
 	switch {
-	case kind == reflect.String:
+	case baseType.Kind() == reflect.String:
 		return buildStringTemplate(result)
-	case isIntKind(kind):
+	case isIntKind(baseType.Kind()):
 		return buildIntTemplate(result)
-	case kind == reflect.Slice || kind == reflect.Array:
-		elemType := fieldType.Elem()
-		return buildSliceTemplate(result, elemType)
-	case kind == reflect.Map:
-		return buildMapTemplate(result, fieldType)
+	case baseType.Kind() == reflect.Slice:
+		return buildSliceTemplate(result, baseType.Elem())
+	case baseType.Kind() == reflect.Array:
+		return nil, fmt.Errorf("unsupported field type %v for tags: arrays are not supported", fieldType)
+	case baseType.Kind() == reflect.Map:
+		return buildMapTemplate(result, baseType)
 	default:
 		return nil, fmt.Errorf("unsupported field type %v for tags", fieldType)
 	}
 }
 
+func resolveCustomTag(result tagparser.ParseResult) (core.Template, bool, error) {
+	if len(result.Tags) != 1 || result.HasOrGroups || result.HasKeys {
+		return nil, false, nil
+	}
+	t := result.Tags[0]
+	if isControlTagName(t.Name) || isBuiltinTag(t.Name) {
+		return nil, false, nil
+	}
+	tpl, err := ResolveTag(t.Name, t.Param)
+	if err != nil {
+		if errors.Is(err, errUnknownTag) {
+			return nil, false, nil
+		}
+		return nil, true, err
+	}
+	return tpl, true, nil
+}
+
 // buildMapTemplate builds a MapRule template from parsed tags with keys/endkeys.
 func buildMapTemplate(result tagparser.ParseResult, mapType reflect.Type) (core.Template, error) {
-	keyType := mapType.Key()
-	valType := mapType.Elem()
-
-	// Handle structonly/nostructlevel flags
-	// These are noted in the result but we return a simple template that
-	// delegates to the appropriate validation
-
-	// If HasKeys, build separate key and value templates
-	if result.HasKeys {
-		// Build key template from KeyTags
-		var keyTpl core.Template
-		if len(result.KeyTags) > 0 {
-			keyTagStr := reconstructTagString(result.KeyTags, result)
-			var err error
-			keyTpl, err = buildTemplateFromTag(keyTagStr, keyType)
-			if err != nil {
-				return nil, err
-			}
-		}
-
-		// Build value template from tags after endkeys (everything in Tags that
-		// isn't a structural tag)
-		valTags := make([]tagparser.Tag, 0, len(result.Tags))
-		for _, t := range result.Tags {
-			switch t.Name {
-			case "dive", "structonly", "nostructlevel":
-				continue
-			default:
-				valTags = append(valTags, t)
-			}
-		}
-
-		// Also check if this is a nested dive for map values that are slices/structs
-		// by checking Alternatives and remaining tags
-
-		valTpl, err := buildTemplateFromTag(reconstructTagString(valTags, result), valType)
-		if err != nil {
-			return nil, err
-		}
-
-		return &mapRuleTemplate{keyTpl: keyTpl, valTpl: valTpl}, nil
-	}
-
-	// Without keys, just validate values using the tag chain
-	valTpl, err := buildTemplateFromTag(reconstructTagString(result.Tags, result), valType)
-	if err != nil {
-		return nil, err
-	}
-	return &mapRuleTemplate{valTpl: valTpl}, nil
-}
-
-// mapRuleTemplate implements core.Template for map validation.
-type mapRuleTemplate struct {
-	keyTpl core.Template
-	valTpl core.Template
-}
-
-func (m *mapRuleTemplate) Bind(target any, name string) core.Rule {
-	return &mapRuleBinding{
-		keyTpl: m.keyTpl,
-		valTpl: m.valTpl,
-		target: target,
-		name:   name,
-	}
-}
-
-// mapRuleBinding bridges between Template and Rule for map validation.
-type mapRuleBinding struct {
-	keyTpl core.Template
-	valTpl core.Template
-	target any
-	name   string
-}
-
-func (m *mapRuleBinding) Validate(ctx *core.Context) error {
-	// Delegate to MapRule, creating it here since Bind is the right time to
-	// resolve the map iteration logic
-	return chains.NewMapRule(m.keyTpl, m.valTpl, m.target, m.name).Validate(ctx)
+	return buildMapTemplateWithSemantics(result, mapType)
 }
 
 // Common tag name constants to satisfy goconst linter.
 const (
-	tagRequired = "required"
-	tagMin      = "min"
-	tagMax      = "max"
-	tagGte      = "gte"
-	tagLte      = "lte"
+	tagRequired      = "required"
+	tagMin           = "min"
+	tagMax           = "max"
+	tagGte           = "gte"
+	tagLte           = "lte"
+	tagEq            = "eq"
+	tagNe            = "ne"
+	tagGt            = "gt"
+	tagLt            = "lt"
+	tagStructOnly    = "structonly"
+	tagNoStructLevel = "nostructlevel"
+	tagOmitEmpty     = "omitempty"
+	tagOmitNil       = "omitnil"
+	tagOmitZero      = "omitzero"
+	tagIsDefault     = "isdefault"
+	tagLen           = "len"
 )
 
-func isIntKind(kind reflect.Kind) bool {
-	switch kind {
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
-		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+// errUnknownTag lets the tag builder distinguish an unregistered tag (which may
+// be a user extension) from a malformed parameter or unsupported type.
+var errUnknownTag = errors.New("unknown validation tag")
+
+// isBuiltinTag reports whether name is handled by the built-in type dispatch.
+// Such a tag must never fall through to the extensible registry: doing so would
+// bind, for example, the string `email` template to an int field when the
+// built-in dispatch correctly rejected it as inapplicable.
+func isBuiltinTag(name string) bool {
+	switch name {
+	case tagRequired, tagMin, tagMax, tagLen, tagEq, tagNe, tagGt, tagLt,
+		tagGte, tagLte, "email", "url", "uuid", "ip", "ipv4", "ipv6",
+		"min_len", "max_len":
 		return true
 	default:
 		return false
 	}
+}
+
+func isIntKind(kind reflect.Kind) bool {
+	switch kind {
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		return true
+	default:
+		return false
+	}
+}
+
+var (
+	maxIntValue = int(^uint(0) >> 1)
+	minIntValue = -maxIntValue - 1
+)
+
+// exclusiveBoundParam validates the parameter of gt/lt and returns the
+// inclusive bound to use with Min/Max.
+func exclusiveBoundParam(name, param string, gt bool) (int, error) {
+	n, err := strconv.Atoi(param)
+	if err != nil {
+		return 0, fmt.Errorf("invalid %s parameter %q: %w", name, param, err)
+	}
+	if gt {
+		if n == maxIntValue {
+			return 0, fmt.Errorf("invalid %s parameter %q: overflow", name, param)
+		}
+		return n + 1, nil
+	}
+	if n == minIntValue {
+		return 0, fmt.Errorf("invalid %s parameter %q: underflow", name, param)
+	}
+	return n - 1, nil
+}
+
+func unsupportedStructuralTag(name string) error {
+	return fmt.Errorf("validation tag %q is not supported: nested struct traversal is not implemented", name)
 }
 
 // buildStringTemplate builds a Template from parsed tags, handling OR groups
@@ -502,6 +622,14 @@ func buildSliceTemplate(result tagparser.ParseResult, elemType reflect.Type) (co
 		beforeDive = append(beforeDive, t)
 	}
 
+	// OR groups on the slice itself (no dive) are alternatives for the
+	// slice-level validators, e.g. "min=1|max=3".
+	if diveIdx < 0 && result.HasOrGroups {
+		return buildOrTemplate(result, func(tags []tagparser.Tag) (core.Template, error) {
+			return buildSliceTemplate(tagparser.ParseResult{Tags: tags}, elemType)
+		})
+	}
+
 	// Build slice-level def from pre-dive tags
 	def := NewSliceDef()
 	if len(beforeDive) > 0 {
@@ -515,11 +643,26 @@ func buildSliceTemplate(result tagparser.ParseResult, elemType reflect.Type) (co
 		}
 	}
 
-	// If there are post-dive tags, build element templates
+	// If there are post-dive tags, build element templates.
 	if diveIdx >= 0 {
 		afterDiveTags := result.Tags[diveIdx+1:]
-		if len(afterDiveTags) > 0 {
-			// Re-parse the element tags to handle OR and composition
+		switch {
+		case result.HasOrGroups:
+			// OR alternatives are stored in result.Alternatives, not Tags.
+			// Mixing them with comma-separated element tags would make their
+			// position ambiguous, so fail closed instead of dropping them.
+			if len(afterDiveTags) > 0 {
+				return nil, errors.New("mixing OR alternatives with comma-separated slice element tags after dive is not supported")
+			}
+			tpl, err := buildOrTemplate(result, func(tags []tagparser.Tag) (core.Template, error) {
+				return buildTemplateFromTag(reconstructTagString(tags, result), elemType)
+			})
+			if err != nil {
+				return nil, err
+			}
+			def.Elements(tpl)
+		case len(afterDiveTags) > 0:
+			// Re-parse the element tags to handle composition.
 			elemTagStr := reconstructTagString(afterDiveTags, result)
 			tpl, err := buildTemplateFromTag(elemTagStr, elemType)
 			if err != nil {
@@ -531,7 +674,7 @@ func buildSliceTemplate(result tagparser.ParseResult, elemType reflect.Type) (co
 		}
 	}
 
-	return def, nil
+	return wrapControlTags(def, beforeDive)
 }
 
 // reconstructTagString rebuilds a tag string from parsed tags.
@@ -619,7 +762,7 @@ func buildIntDefFromTags(tags []tagparser.Tag) (*IntDef, error) {
 // isControlTagName returns true for structural tag names that are not validators.
 func isControlTagName(name string) bool {
 	switch name {
-	case tagDive, "omitempty", "omitnil", "omitzero", "isdefault":
+	case tagDive, tagOmitEmpty, tagOmitNil, tagOmitZero, tagIsDefault:
 		return true
 	default:
 		return false
@@ -696,7 +839,7 @@ func applyStringTag(def *StringDef, name, param string) error {
 			return fmt.Errorf("invalid max parameter %q: %w", param, err)
 		}
 		def.Max(n)
-	case "len":
+	case tagLen:
 		n, err := strconv.Atoi(param)
 		if err != nil {
 			return fmt.Errorf("invalid len parameter %q: %w", param, err)
@@ -726,8 +869,26 @@ func applyStringTag(def *StringDef, name, param string) error {
 			return fmt.Errorf("invalid lte parameter %q: %w", param, err)
 		}
 		def.Max(n)
+	case tagGt:
+		n, err := exclusiveBoundParam(name, param, true)
+		if err != nil {
+			return err
+		}
+		def.Min(n)
+	case tagLt:
+		n, err := exclusiveBoundParam(name, param, false)
+		if err != nil {
+			return err
+		}
+		def.Max(n)
+	case tagEq:
+		def.Equal(param)
+	case tagNe:
+		def.NotEqual(param)
+	case tagStructOnly, tagNoStructLevel:
+		return unsupportedStructuralTag(name)
 	default:
-		return fmt.Errorf("unknown validation tag %q for string field", name)
+		return fmt.Errorf("%w %q for string field", errUnknownTag, name)
 	}
 	return nil
 }
@@ -737,25 +898,56 @@ func applyIntTag(def *IntDef, name, param string) error {
 	case tagRequired:
 		def.NotZero()
 	case tagMin, tagGte:
-		n, err := strconv.Atoi(param)
-		if err != nil {
-			return fmt.Errorf("invalid %s parameter %q: %w", name, param, err)
-		}
-		def.Min(n)
+		return applyIntBound(def, name, param, true)
 	case tagMax, tagLte:
-		n, err := strconv.Atoi(param)
-		if err != nil {
-			return fmt.Errorf("invalid %s parameter %q: %w", name, param, err)
-		}
-		def.Max(n)
-	case "eq":
-		n, err := strconv.Atoi(param)
-		if err != nil {
-			return fmt.Errorf("invalid eq parameter %q: %w", param, err)
-		}
-		def.Min(n).Max(n)
+		return applyIntBound(def, name, param, false)
+	case tagEq, tagNe:
+		return applyIntEquality(def, name, param)
+	case tagGt, tagLt:
+		return applyIntExclusive(def, name, param)
+	case tagStructOnly, tagNoStructLevel:
+		return unsupportedStructuralTag(name)
 	default:
-		return fmt.Errorf("unknown validation tag %q for integer field", name)
+		return fmt.Errorf("%w %q for integer field", errUnknownTag, name)
+	}
+	return nil
+}
+
+func applyIntBound(def *IntDef, name, param string, isMin bool) error {
+	n, err := strconv.Atoi(param)
+	if err != nil {
+		return fmt.Errorf("invalid %s parameter %q: %w", name, param, err)
+	}
+	if isMin {
+		def.Min(n)
+	} else {
+		def.Max(n)
+	}
+	return nil
+}
+
+func applyIntEquality(def *IntDef, name, param string) error {
+	n, err := strconv.Atoi(param)
+	if err != nil {
+		return fmt.Errorf("invalid %s parameter %q: %w", name, param, err)
+	}
+	if name == tagEq {
+		def.Equal(n)
+	} else {
+		def.NotEqual(n)
+	}
+	return nil
+}
+
+func applyIntExclusive(def *IntDef, name, param string) error {
+	n, err := exclusiveBoundParam(name, param, name == tagGt)
+	if err != nil {
+		return err
+	}
+	if name == tagGt {
+		def.Min(n)
+	} else {
+		def.Max(n)
 	}
 	return nil
 }
@@ -777,15 +969,10 @@ func applySliceTag(def *SliceDef, name, param string) error {
 		}
 		def.MaxLen(n)
 	default:
-		return fmt.Errorf("unknown validation tag %q for slice field", name)
+		return fmt.Errorf("%w %q for slice field", errUnknownTag, name)
 	}
 	return nil
 }
-
-// structNilRule is a no-op rule returned when binding to a nil pointer.
-type structNilRule struct{}
-
-func (r *structNilRule) Validate(_ *core.Context) error { return nil }
 
 // structErrorRule is a rule that always returns the given error.
 type structErrorRule struct {

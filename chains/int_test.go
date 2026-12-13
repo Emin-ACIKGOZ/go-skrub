@@ -53,14 +53,26 @@ func TestIntChainValidation(t *testing.T) {
 		}
 	})
 
-	t.Run("NilPointerSkip", func(t *testing.T) {
+	t.Run("NilPointerFailsActiveValidator", func(t *testing.T) {
 		t.Parallel()
 		var ptr *int
-		chain := chains.NewIntChain(ptr, "optional_id")
+		chain := chains.NewIntChain(ptr, "required_id")
 		err := chain.Min(1).Validate(core.NewContext(core.Config{}))
 
+		if err == nil {
+			t.Error("expected failure for nil pointer with an active validator")
+		}
+	})
+
+	t.Run("NilPointerOmitNilSkips", func(t *testing.T) {
+		t.Parallel()
+		var ptr *int
+		chain := chains.NewIntChain(ptr, "optional_id").Min(1)
+		wrapped := chains.NewOmitNilRule(chain, ptr)
+		err := wrapped.Validate(core.NewContext(core.Config{}))
+
 		if err != nil {
-			t.Errorf("Expected success for nil pointer, got: %v", err)
+			t.Errorf("omitnil should skip a nil pointer, got: %v", err)
 		}
 	})
 }

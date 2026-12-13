@@ -72,6 +72,13 @@ func (e *RecursionError) Error() string {
 }
 
 // FieldError represents a validation failure on a specific field.
+//
+// Path identifies the field or element (for example "User.Email" or "Tags[0]").
+// Value is the offending value when available. Reason is a human-readable
+// explanation. Cause, when non-nil, is available through errors.Is/errors.As
+// via Unwrap. Pathless FieldErrors can occur for non-field errors in
+// short-circuit mode or for accumulated nil-rule errors; callers should not
+// assume Path is always non-empty.
 type FieldError struct {
 	Path   string
 	Value  any
@@ -101,8 +108,12 @@ func NewFieldError(path string, value any, reason string) *FieldError {
 }
 
 // ValidationErrors collects multiple field validation errors.
-// It implements the error interface and supports Go 1.20+ multi-error unwrapping
-// for compatibility with errors.Is and errors.As.
+//
+// It implements error and supports Go 1.20+ multi-error unwrapping, so
+// errors.Is/errors.As search every contained FieldError. Error joins entries
+// with newlines. ValidationErrors is returned by ValidateWithConfig when
+// AccumulateErrors is enabled; short-circuit mode returns the first error
+// directly (a *FieldError, sentinel, RecursionError, or another error).
 type ValidationErrors []*FieldError
 
 // Error returns a multiline string of all accumulated errors.

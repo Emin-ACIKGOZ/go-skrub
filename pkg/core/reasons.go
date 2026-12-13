@@ -19,6 +19,10 @@ const (
 	ReasonMinValue = "value is less than minimum"
 	ReasonMaxValue = "value exceeds maximum limit"
 
+	// Equality reasons
+	ReasonEqual    = "value is not equal to the expected value"
+	ReasonNotEqual = "value must not equal the excluded value"
+
 	// Required/Presence reasons
 	ReasonRequired = "value is required"
 )

@@ -17,8 +17,9 @@ type StructFieldRule struct {
 }
 
 // StructChain is a stateless validator that walks struct fields.
-// It is created fresh per Bind() call and does NOT embed BaseChain
-// (no CAS guard). Create one StructChain per goroutine.
+// It has no mutable per-call state and does NOT embed BaseChain (no CAS guard).
+// It is safe to share when all field rules and struct-level callbacks are safe
+// for concurrent use; otherwise create one per goroutine.
 type StructChain struct {
 	target           reflect.Value
 	fields           []StructFieldRule
@@ -51,27 +52,41 @@ func (c *StructChain) Validate(ctx *core.Context) error {
 	if err := c.runStructValidators(ctx); err != nil {
 		return err
 	}
-	if ctx.IsAccumulating() && ctx.HasErrors() {
-		return ctx.Errors()
-	}
+	// In accumulate mode the errors live in ctx. The top-level Validate entry
+	// point returns ctx.Errors() exactly once; returning them here would cause
+	// the entry point to wrap them in a pathless aggregate duplicate.
 	return nil
 }
 
 // validateFields iterates all registered field rules and collects or returns errors.
 func (c *StructChain) validateFields(ctx *core.Context) error {
 	for _, f := range c.fields {
+		if isNilRuleInterface(f.Rule) {
+			if err := ctx.Push(f.Name); err != nil {
+				return err
+			}
+			err := fmt.Errorf("skrub: field %q has a nil rule: %w", f.Name, core.ErrMisuse)
+			if ctx.IsAccumulating() {
+				recordFieldErrors(ctx, err)
+				ctx.Pop()
+				continue
+			}
+			ctx.Pop()
+			return err
+		}
 		if err := ctx.Push(f.Name); err != nil {
 			return err
 		}
 
 		err := f.Rule.Validate(ctx)
+		if err != nil && ctx.IsAccumulating() {
+			// Record while the field name is still on the path stack so a
+			// pathless error receives the correct field path.
+			c.recordFieldError(ctx, err)
+		}
 		ctx.Pop()
 
-		if err != nil {
-			if ctx.IsAccumulating() {
-				c.recordFieldError(ctx, err)
-				continue
-			}
+		if err != nil && !ctx.IsAccumulating() {
 			return err
 		}
 	}
@@ -80,15 +95,7 @@ func (c *StructChain) validateFields(ctx *core.Context) error {
 
 // recordFieldError records a field error in the context for accumulation.
 func (c *StructChain) recordFieldError(ctx *core.Context, err error) {
-	if fe, ok := err.(*core.FieldError); ok {
-		ctx.RecordError(fe)
-	} else {
-		ctx.RecordError(&core.FieldError{
-			Path:   ctx.String(),
-			Value:  nil,
-			Reason: err.Error(),
-		})
-	}
+	recordFieldErrors(ctx, err)
 }
 
 // runStructValidators executes all struct-level validators.
@@ -99,7 +106,14 @@ func (c *StructChain) runStructValidators(ctx *core.Context) error {
 	}
 	sl := &structLevelImpl{target: c.target, ctx: ctx}
 	for _, fn := range c.structValidators {
+		if fn == nil {
+			return fmt.Errorf("skrub: nil struct-level validator: %w", core.ErrMisuse)
+		}
 		if err := fn(sl); err != nil {
+			if ctx.IsAccumulating() {
+				recordFieldErrors(ctx, err)
+				continue
+			}
 			return err
 		}
 	}
@@ -123,6 +137,9 @@ func (sl *structLevelImpl) FieldValue(name string) (any, error) {
 	fv := sl.target.FieldByName(name)
 	if !fv.IsValid() {
 		return nil, fmt.Errorf("skrub: field %q not found", name)
+	}
+	if !fv.CanInterface() {
+		return nil, fmt.Errorf("skrub: field %q is not exported and cannot be read", name)
 	}
 	return fv.Interface(), nil
 }

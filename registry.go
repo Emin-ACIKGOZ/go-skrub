@@ -5,7 +5,6 @@ package skrub
 import (
 	"fmt"
 	"reflect"
-	"strconv"
 	"sync"
 
 	"github.com/Emin-ACIKGOZ/go-skrub/defs"
@@ -30,6 +29,9 @@ var (
 //	    return NewUserChain(u, name)
 //	})
 func Register[T any](factory func(ptr *T, name string) core.Rule) {
+	if factory == nil {
+		return
+	}
 	registryMu.Lock()
 	defer registryMu.Unlock()
 
@@ -54,6 +56,10 @@ func Register[T any](factory func(ptr *T, name string) core.Rule) {
 func GetChain(target any, name string) (core.Rule, error) {
 	if target == nil {
 		return nil, fmt.Errorf("skrub: GetChain called with nil target for field %q: %w", name, core.ErrMisuse)
+	}
+	rv := reflect.ValueOf(target)
+	if (rv.Kind() == reflect.Pointer || rv.Kind() == reflect.Interface) && rv.IsNil() {
+		return nil, fmt.Errorf("skrub: GetChain called with typed nil target for field %q: %w", name, core.ErrMisuse)
 	}
 
 	typ := reflect.TypeOf(target)
@@ -80,152 +86,20 @@ func ClearRegistry() {
 }
 
 // ---------------------------------------------------------------------------
-// Tag-based validation
+// Tag-based validation (registry lives in defs to avoid an import cycle)
 // ---------------------------------------------------------------------------
 
 // TagTemplateFunc is a factory that creates a core.Template from a tag parameter.
-// The param is the value after '=' in the tag (e.g., "5" from "min=5").
-type TagTemplateFunc func(param string) (core.Template, error)
+type TagTemplateFunc = defs.TagTemplateFunc
 
-// tagValidatorRegistry maps tag names to Template factories for tag-based struct validation.
-// Populated by RegisterTagValidator and the init() function below.
-var tagValidatorRegistry sync.Map // map[string]TagTemplateFunc
-
-// RegisterTagValidator registers a tag name that can be used in struct field
-// "validate" tags. The factory receives the tag parameter (empty string if no
-// parameter was provided) and must return a core.Template that performs the
-// validation.
-//
-// Example:
-//
-//	skrub.RegisterTagValidator("hexcolor", func(param string) (core.Template, error) {
-//	    return skrub.DefString().Pattern(`^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$`), nil
-//	})
+// RegisterTagValidator registers a tag name usable in struct field "validate" tags.
 func RegisterTagValidator(tagName string, factory TagTemplateFunc) {
-	tagValidatorRegistry.Store(tagName, factory)
-}
-
-// init registers the default built-in tag validators.
-//
-// These match go-validator's baked-in validators where applicable.
-//
-//nolint:cyclop // init functions are naturally large; each registration is a simple factory
-func init() {
-	// String validators
-	RegisterTagValidator("required", func(_ string) (core.Template, error) {
-		return DefString().NotEmpty(), nil
-	})
-	RegisterTagValidator("min", func(param string) (core.Template, error) {
-		n, err := strconv.Atoi(param)
-		if err != nil {
-			return nil, fmt.Errorf("invalid min parameter %q: %w", param, err)
-		}
-		return DefString().Min(n), nil
-	})
-	RegisterTagValidator("max", func(param string) (core.Template, error) {
-		n, err := strconv.Atoi(param)
-		if err != nil {
-			return nil, fmt.Errorf("invalid max parameter %q: %w", param, err)
-		}
-		return DefString().Max(n), nil
-	})
-	RegisterTagValidator("len", func(param string) (core.Template, error) {
-		n, err := strconv.Atoi(param)
-		if err != nil {
-			return nil, fmt.Errorf("invalid len parameter %q: %w", param, err)
-		}
-		return DefString().Min(n).Max(n), nil
-	})
-	RegisterTagValidator("email", func(_ string) (core.Template, error) {
-		return DefString().Email(), nil
-	})
-	RegisterTagValidator("url", func(_ string) (core.Template, error) {
-		return DefString().URL(), nil
-	})
-	RegisterTagValidator("uuid", func(_ string) (core.Template, error) {
-		return DefString().UUID(), nil
-	})
-	RegisterTagValidator("ip", func(_ string) (core.Template, error) {
-		return DefString().IP(), nil
-	})
-	RegisterTagValidator("ipv4", func(_ string) (core.Template, error) {
-		return DefString().IPv4(), nil
-	})
-	RegisterTagValidator("ipv6", func(_ string) (core.Template, error) {
-		return DefString().IPv6(), nil
-	})
-
-	// Integer-compatible validators (also work on strings for length)
-	// When the field is an int, these return IntDef templates.
-	RegisterTagValidator("gte", func(param string) (core.Template, error) {
-		n, err := strconv.Atoi(param)
-		if err != nil {
-			return nil, fmt.Errorf("invalid gte parameter %q: %w", param, err)
-		}
-		return DefInt().Min(n), nil
-	})
-	RegisterTagValidator("gt", func(param string) (core.Template, error) {
-		n, err := strconv.Atoi(param)
-		if err != nil {
-			return nil, fmt.Errorf("invalid gt parameter %q: %w", param, err)
-		}
-		return DefInt().Min(n + 1), nil
-	})
-	RegisterTagValidator("lte", func(param string) (core.Template, error) {
-		n, err := strconv.Atoi(param)
-		if err != nil {
-			return nil, fmt.Errorf("invalid lte parameter %q: %w", param, err)
-		}
-		return DefInt().Max(n), nil
-	})
-	RegisterTagValidator("lt", func(param string) (core.Template, error) {
-		n, err := strconv.Atoi(param)
-		if err != nil {
-			return nil, fmt.Errorf("invalid lt parameter %q: %w", param, err)
-		}
-		return DefInt().Max(n - 1), nil
-	})
-	RegisterTagValidator("eq", func(param string) (core.Template, error) {
-		n, err := strconv.Atoi(param)
-		if err != nil {
-			return nil, fmt.Errorf("invalid eq parameter %q: %w", param, err)
-		}
-		return DefInt().Min(n).Max(n), nil
-	})
-	RegisterTagValidator("ne", func(param string) (core.Template, error) {
-		_, err := strconv.Atoi(param)
-		if err != nil {
-			return nil, fmt.Errorf("invalid ne parameter %q: %w", param, err)
-		}
-		return DefInt().NotZero(), nil
-	})
-
-	// Slice validators
-	RegisterTagValidator("min_len", func(param string) (core.Template, error) {
-		n, err := strconv.Atoi(param)
-		if err != nil {
-			return nil, fmt.Errorf("invalid min_len parameter %q: %w", param, err)
-		}
-		return DefSlice().MinLen(n), nil
-	})
-	RegisterTagValidator("max_len", func(param string) (core.Template, error) {
-		n, err := strconv.Atoi(param)
-		if err != nil {
-			return nil, fmt.Errorf("invalid max_len parameter %q: %w", param, err)
-		}
-		return DefSlice().MaxLen(n), nil
-	})
+	defs.RegisterTagValidator(tagName, factory)
 }
 
 // ResolveTag returns a core.Template for the given tag name and parameter.
-// It checks the tagValidatorRegistry and returns an error if the tag is unknown.
 func ResolveTag(tagName, param string) (core.Template, error) {
-	factoryIface, ok := tagValidatorRegistry.Load(tagName)
-	if !ok {
-		return nil, fmt.Errorf("unknown validation tag %q", tagName)
-	}
-	factory := factoryIface.(TagTemplateFunc)
-	return factory(param)
+	return defs.ResolveTag(tagName, param)
 }
 
 // ---------------------------------------------------------------------------

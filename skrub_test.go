@@ -39,8 +39,7 @@ func TestValidate_SuccessAndDefaultConfig(t *testing.T) {
 	rule1 := &MockRule{}
 	rule2 := &MockRule{}
 
-	// Target struct is ignored by the engine but required by the signature.
-	err := skrub.Validate(struct{}{}, rule1, rule2)
+	err := skrub.Validate(rule1, rule2)
 
 	if err != nil {
 		t.Fatalf("Validate failed unexpectedly: %v", err)
@@ -59,7 +58,7 @@ func TestValidate_ErrorHandling(t *testing.T) {
 	rule2 := &MockRule{ValidateFn: func(_ *core.Context) error { return ErrMockRuleFailed }}
 	rule3 := &MockRule{} // Should not be called
 
-	err := skrub.Validate(struct{}{}, rule1, rule2, rule3)
+	err := skrub.Validate(rule1, rule2, rule3)
 
 	if !errors.Is(err, ErrMockRuleFailed) {
 		t.Fatalf("Expected %v, got %v", ErrMockRuleFailed, err)
@@ -149,6 +148,24 @@ func TestValidateWithConfig_NoTargetParameter(t *testing.T) {
 	})
 }
 
+// TestValidate_UsesBoundTarget proves that Validate evaluates each rule's own
+// bound target rather than a caller-supplied object.
+func TestValidate_UsesBoundTarget(t *testing.T) {
+	t.Parallel()
+
+	good := "ok"
+	bad := ""
+	goodRule := skrub.DefString().NotEmpty().Bind(&good, "good")
+	badRule := skrub.DefString().NotEmpty().Bind(&bad, "bad")
+
+	if err := skrub.Validate(goodRule); err != nil {
+		t.Fatalf("valid bound target rejected: %v", err)
+	}
+	if err := skrub.Validate(badRule); err == nil {
+		t.Fatal("invalid bound target accepted")
+	}
+}
+
 func TestValidate_GlobalPoolPanicRecovery(t *testing.T) {
 	badRule := &MockRule{
 		ValidateFn: func(_ *core.Context) error {
@@ -160,12 +177,12 @@ func TestValidate_GlobalPoolPanicRecovery(t *testing.T) {
 	for i := 0; i < 150; i++ {
 		func() {
 			defer func() { _ = recover() }()
-			_ = skrub.Validate(nil, badRule)
+			_ = skrub.Validate(badRule)
 		}()
 	}
 
 	successRule := &MockRule{}
-	err := skrub.Validate(nil, successRule)
+	err := skrub.Validate(successRule)
 	if err != nil {
 		t.Errorf("Global pool deadlocked after panics: %v", err)
 	}

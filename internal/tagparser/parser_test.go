@@ -256,6 +256,25 @@ func TestParse_KeysEndKeys(t *testing.T) {
 	}
 }
 
+func TestParse_UnclosedKeys(t *testing.T) {
+	cases := []string{
+		"dive,keys,min=1",
+		"keys,min=1",
+		"dive,keys,required|email",
+	}
+	for _, tag := range cases {
+		if _, err := Parse(tag); err == nil {
+			t.Errorf("Parse(%q): expected error for unclosed keys block", tag)
+		}
+	}
+}
+
+func TestParse_DuplicateKeysBlock(t *testing.T) {
+	if _, err := Parse("dive,keys,min=1,endkeys,keys,max=5,endkeys"); err == nil {
+		t.Error("expected error for a second keys block")
+	}
+}
+
 func TestParse_DuplicateKeys(t *testing.T) {
 	t.Parallel()
 	_, err := Parse("dive,keys,min=1,keys,max=5,endkeys")

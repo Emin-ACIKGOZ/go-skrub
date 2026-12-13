@@ -239,7 +239,6 @@ func TestCrossValidation_StringUUID(t *testing.T) {
 	})
 }
 
-//nolint:goconst // must be variables for &addr
 func TestCrossValidation_StringIP(t *testing.T) {
 	v4 := "192.168.1.1"
 	v6 := "2001:db8::1"
@@ -333,7 +332,6 @@ func TestCrossValidation_StringIPv6(t *testing.T) {
 	})
 }
 
-//nolint:goconst // test strings must be variables for &ref to work
 func TestCrossValidation_StringPattern(t *testing.T) {
 	re := regexp.MustCompile(`^[a-z]+$`)
 	pass := "hello"

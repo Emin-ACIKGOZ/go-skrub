@@ -1,14 +1,10 @@
 # .golangci.yml - Standardized Go Linter Configuration
-# golangci-lint v2 compatible
+# golangci-lint v2 compatible (schema: https://golangci-lint.run/docs/configuration/)
 version: "2"
 
 run:
   timeout: 5m
   tests: true
-
-output:
-  print-issued-lines: true
-  print-linter-name: true
 
 linters:
   default: none
@@ -40,16 +36,23 @@ linters:
 
     # --- Security ---
     - gosec
+  exclusions:
+    rules:
+      - path: _test\.go
+        linters:
+          - goconst
+          - perfsprint
+      - path: internal/tagparser/.*
+        linters:
+          - goconst
+
+output:
+  formats:
+    text:
+      path: stdout
+      print-issued-lines: true
+      print-linter-name: true
 
 issues:
-  exclude-use-default: false
   max-issues-per-linter: 0
   max-same-issues: 0
-  exclude-rules:
-    - path: _test\.go
-      linters:
-        - goconst
-        - perfsprint
-    - path: internal/tagparser/.*
-      linters:
-        - goconst
