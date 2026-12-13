@@ -1,3 +1,5 @@
+> **Historical snapshot.** The current API is `Validate(rules ...Rule)`; definitions are setup-then-use; custom tags are limited. See `README.md` and `MIGRATION_GUIDE.md`.
+
 # SKRUB_AUDIT.md — Audit Summary of skrub.go
 
 1. **Package & Imports**: skrub.go is the main entry point for the skrub validation library, importing pool for context reuse and core for validation logic.

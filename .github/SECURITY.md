@@ -4,10 +4,15 @@
 
 Please do **not** open a public issue or pull request for a security problem.
 
-Use GitHub's private vulnerability reporting for this repository
-(**Security → Advisories → Report a vulnerability**). If private reporting is
-not enabled, contact the maintainer through the repository owner profile and
-ask for a private channel before sharing details.
+GitHub private vulnerability reporting is the preferred channel
+(**Security → Advisories → Report a vulnerability**). **Verified status on
+2026-12-14: private vulnerability reporting is disabled for this repository.**
+Enabling it is an owner action and a release blocker; it must also be monitored.
+
+Until it is enabled, do not disclose details publicly. Contact the maintainer
+through the repository owner profile and ask for a private channel before
+sharing details. No email address is published here because none has been
+provided; do not treat an invented address as valid.
 
 Include:
 
@@ -15,20 +20,17 @@ Include:
 - Steps to reproduce, if applicable
 - Potential impact and affected versions
 
-An email contact will be published here once the maintainer provides one; this
-is tracked as an outstanding owner decision rather than invented here.
-
 ## Supported Versions
 
 | Version | Supported | Minimum Go |
 |---|---|---|
-| Unreleased `main` | Yes (development) | 1.26.12 |
-| Tagged releases | None yet | — |
+| `0.1.x` | Yes, once `v0.1.0` is tagged (prepared) | 1.26.12 |
+| `main` | Yes (development) | 1.26.12 |
 | Older releases | No | — |
 
-Until the first tagged release exists, only the `main` branch is supported.
-Each future release must state its supported Go version in this table and in
-`go.mod`.
+Until the `v0.1.0` tag exists, only the `main` branch is supported. The `0.1.x`
+row describes the prepared first release, not an already-published version. Each release
+must state its supported Go version here and in `go.mod`.
 
 ## Scope
 

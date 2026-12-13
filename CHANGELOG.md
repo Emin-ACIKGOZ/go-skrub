@@ -4,10 +4,10 @@ All notable changes to this project are documented here.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project intends to follow [Semantic Versioning](https://semver.org/).
-The project has not yet published a tagged release; the entries below describe
-the unreleased modernization branch.
+The first release is prepared as **v0.1.0** (pre-1.0 API). The tag/publication
+is an owner action; see `RELEASE.md`.
 
-## [Unreleased]
+## [0.1.0] - 2026-12-14
 
 ### Changed
 
@@ -43,6 +43,16 @@ the unreleased modernization branch.
 
 - Generated test binaries, CPU/memory profiles, and stale coverage output are no
   longer tracked.
+
+### Known limitations
+
+- `Validate` takes bound rules only (`Validate(rule)`).
+- Definitions are setup-then-use and not safe for concurrent modification.
+- Custom tags are limited to string/int/slice fields or `dive`/`keys` sections;
+  bare custom map tags and mixed/OR tags are rejected.
+- Exhaustive per-finding regression expansion and full definition-setter
+  synchronization are deferred.
+- Stateless rules and stateful chains remain separate execution models.
 
 ## Release policy
 

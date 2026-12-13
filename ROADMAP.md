@@ -1,6 +1,6 @@
 # go-skrub Roadmap
 
-## v1.0 (current)
+## v0.1.0 (current)
 
 - [x] Error accumulation (`RecordError`, `ValidationErrors`, `emitError`)
 - [x] Goroutine-safe stateless Rules (`StringRule`, `IntRule`, `SliceRule`)
@@ -20,7 +20,7 @@
 - [x] Zero-panic for public misuse, except the documented `NewMatrixDef(0)` construction panic
 - [x] Zero runtime dependencies
 
-## v1.1
+## v0.2.0
 
 - [ ] **`CrossFieldDef` standalone builder** — `DefCrossField().Eq().Bind(&a, "a", &b, "b")`
   - All comparison operators (Eq, Ne, Gt, Gte, Lt, Lte)
@@ -33,7 +33,7 @@
   - Format: datetime, hostname, credit_card, ssn, ein, semver, cve, isbn
   - Conditional: required_if, required_with, excluded_if, skip_unless
 
-## v1.2+
+## v1.0
 
 - [ ] **`validateFn` tag** — call `Validate() error` on field types
 - [ ] **Full go-validator tag parity** — all ~183 go-validator tags implemented
