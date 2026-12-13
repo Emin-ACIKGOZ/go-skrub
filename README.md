@@ -219,10 +219,21 @@ The table is generated from the named benchmarks above; `bench_results.txt` reco
 
 ## Error Model
 
-- `FieldError{Path, Value, Reason, Cause}` — path-aware validation failure
-- `RecursionError{Path, Depth, MaxDepth}` — recursion limit exceeded
-- `ValidationErrors` — accumulated errors (implements `Unwrap() []error` for `errors.Is`/`errors.As`)
-- Sentinels: `ErrMisuse`, `ErrConcurrencyViolation`, `ErrPoolExhausted`
+Validation failures are ordinary Go errors.
+
+| Error | When it is returned |
+|-------|---------------------|
+| `*core.FieldError` | A single field or element failure. It carries `Path`, `Value`, `Reason`, and optional `Cause`; `Unwrap` returns `Cause`. |
+| `core.ValidationErrors` | `AccumulateErrors` mode. One `*FieldError` per failure; `Error()` joins entries with newlines, and `Unwrap() []error` / `Is` make `errors.Is`/`errors.As` search every entry. It is an immutable snapshot, independent of pooled contexts. |
+| `*core.RecursionError` | The configured `MaxDepth` was exceeded. |
+| `core.ErrMisuse` | Invalid API use (for example: nil rule, non-pointer `StructDef.Bind`, nil callback/template, or nil slice element template). |
+| `core.ErrConcurrencyViolation` | A stateful chain was used concurrently in violation of its CAS guard. |
+| `core.ErrPoolExhausted` | Reserved for internal non-blocking pools that cannot provide an instance. The global validation pool blocks, so this sentinel is not reachable through the public `Validate*` API today. |
+| Other errors | Struct-level callbacks and custom rules may return their own errors directly in short-circuit mode. Construction errors from `BindE` are returned at bind time (wrapped with `ErrMisuse` where applicable). |
+
+- `Bind` defers definition errors to `Validate`; `BindE` returns them at construction.
+- Short-circuit mode returns the first error; accumulate mode returns exactly one entry per actual failure.
+- `errors.Is`/`errors.As` work through `FieldError.Cause`, `ValidationErrors.Unwrap`, and standard `%w` wrapping.
 
 ## Design Goals
 
