@@ -192,6 +192,7 @@ skrub.String(adapters.UUID(uuidObj), "id").UUID()
 
 - **Stateless Rules** (from `BindStateless` or `Def` → `Bind`): Goroutine-safe, no CAS guards; this includes slice/map element rules
 - **`StructChain`** (`StructDef.Bind`): safe to share when its field rules and struct-level callbacks are safe for concurrent use; create one per goroutine if callbacks hold mutable state
+- **Definitions** (`StringDef`, `IntDef`, `SliceDef`, `StructDef`): setup-then-use. Configure before `Bind`; do not modify a definition concurrently with binding or validation. Caller-owned configuration maps are copied.
 - **Stateful Chains** (from `skrub.String()`, `chains.NewStringChain()`): CAS-guarded, concurrent access returns `ErrConcurrencyViolation`
 - Contexts are pooled to minimize per-request allocation
 

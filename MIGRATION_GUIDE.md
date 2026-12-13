@@ -50,6 +50,14 @@ These are design decisions where go-skrub deliberately differs from go-validator
 
 **Migration**: pass a pointer to `Bind`/`BindE`.
 
+### Definitions are setup-then-use
+
+`StringDef`, `IntDef`, `SliceDef`, and `StructDef` are configuration objects.
+Configure them before calling `Bind`; do not modify a definition concurrently
+with binding or validation. `SetRulesOverride` copies its input map. Rules
+returned by `Bind`/`BindStateless` retain only their own documented concurrency
+guarantees.
+
 ### Panics vs Errors
 
 | Scenario | go-validator | go-skrub | Rationale |

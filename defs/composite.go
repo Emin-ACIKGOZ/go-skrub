@@ -15,6 +15,9 @@ import (
 
 // SliceDef is an unbound template for slice validation.
 // It stores structural rules (length) and recursive element templates.
+//
+// Configuration is setup-then-use: configure before Bind and do not modify a
+// definition concurrently with Bind or validation.
 type SliceDef struct {
 	mu               sync.Mutex
 	modifiers        []func(*chains.SliceChain)

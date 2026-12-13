@@ -101,6 +101,11 @@ func expandAlias(name, expansion string, seen map[string]struct{}, depth int, bu
 // Use StructDef.Field() to register per-field validators explicitly, or
 // StructDef.UseTags() to discover validators from struct field tags.
 // StructDef.ValidateWith() adds cross-field struct-level validation.
+//
+// Configuration is setup-then-use: configure a StructDef before binding it and
+// do not modify it concurrently with Bind or validation. Definition objects are
+// not safe for concurrent modification. Rules produced by Bind retain only the
+// concurrency guarantees of the rules and callbacks they contain.
 type StructDef struct {
 	mu               sync.Mutex
 	fields           []fieldRegistration
@@ -152,11 +157,23 @@ func (d *StructDef) SetTagNameFunc(fn func(reflect.StructField) string) *StructD
 
 // SetRulesOverride sets per-field tag overrides, matching go-validator's
 // RegisterStructValidationMapRules. Keys are field names, values are tag strings.
+// The map is copied; the caller may mutate or reuse its map afterwards.
 func (d *StructDef) SetRulesOverride(rules map[string]string) *StructDef {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.rulesOverride = rules
+	d.rulesOverride = cloneStringMap(rules)
 	return d
+}
+
+func cloneStringMap(in map[string]string) map[string]string {
+	if in == nil {
+		return nil
+	}
+	out := make(map[string]string, len(in))
+	for k, v := range in {
+		out[k] = v
+	}
+	return out
 }
 
 // Field registers a field validator by name. The name must match a struct

@@ -17,6 +17,9 @@ the unreleased modernization branch.
   This is an intentional pre-1.0 API change.
 - Migrate the lint configuration to golangci-lint v2 and pin a compatible action.
 - Return an immutable snapshot from `core.Context.Errors`.
+- Document definitions as setup-then-use; `StructDef.SetRulesOverride` copies
+  the caller's map, and definition objects are not safe for concurrent
+  modification.
 
 ### Fixed
 

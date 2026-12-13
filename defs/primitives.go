@@ -12,6 +12,10 @@ import (
 
 // StringDef is an unbound template for string validation.
 // It uses closure factories to build the rule graph once and share it across all bound instances.
+//
+// Configuration is setup-then-use: configure before Bind and do not modify a
+// definition concurrently with Bind or validation. Bound rules retain their own
+// documented concurrency guarantees.
 type StringDef struct {
 	mu        sync.Mutex
 	modifiers []func(*chains.StringChain)
@@ -183,6 +187,9 @@ func (d *StringDef) NotEmpty() *StringDef {
 
 // IntDef is an unbound template for integer validation.
 // It stores configuration modifiers to be applied when the template is bound to a target.
+//
+// Configuration is setup-then-use: configure before Bind and do not modify a
+// definition concurrently with Bind or validation.
 type IntDef struct {
 	mu        sync.Mutex
 	modifiers []func(*chains.IntChain)
